@@ -1,203 +1,180 @@
 # CREDENZA Project Context
 
-## Project identity and purpose
+## Identity and objective
 
-**CREDENZA** is a SaaS platform intended to help organizations manage professionals, credentials, learning records, and compliance activity. This document records enduring product and architecture context for future contributors. The architecture and roadmap below describe the intended product; they are not evidence that those features are implemented.
+CREDENZA is a multi-tenant SaaS product for organizations to manage professional credentials, education records, and compliance activity. Organizations are the tenant boundary. The backend is one modular monolith; frontend and backend are separate applications.
 
-## Status: planned architecture versus current implementation
+## Status: implemented and planned
 
-### Implemented foundation
+### Implemented
 
-- A standalone Next.js frontend and a standalone Express backend, each with its own package manifest and lockfile.
-- A minimal frontend home page and shared root layout/styles.
-- Backend environment loading and validation, CORS configuration, JSON parsing, request logging, not-found/error middleware, and a Mongoose connection attempt.
-- One API endpoint: `GET /api/health`.
-- Empty directory scaffolds for future routes, components, and modular-monolith feature areas.
+- Separate Next.js frontend and Express backend with independent package manifests and lockfiles.
+- Responsive Google sign-in and organization onboarding pages. Google OAuth/OIDC uses authorization code flow, PKCE, one-time state, nonce, identity verification, user upsert, and MongoDB-backed sessions. Authenticated users without an active membership can create one organization and become its first `ORG_ADMIN`.
+- Mongoose `User`, `Organization`, and `Membership` models. Organization creation and membership activation use a compensating cleanup sequence that works with standalone MongoDB; it does not require transactions.
+- Backend environment validation, dotenv loading, credentialed CORS, request logging, centralized error responses, and graceful handling when the startup MongoDB connection fails.
+- Organization APIs listed below. Other product modules remain scaffolds or planned work.
+- Automated backend tests for authentication and onboarding, including model, validator, service, conflict, lookup, and unauthenticated route tests.
 
-### Planned product functionality
+Live Google OAuth has not been verified with a real Google Cloud client. Automated OAuth tests use an injected fake provider client. Current frontend build and lint results are recorded in `DEVELOPMENT_LOG.md`.
 
-Authentication, OAuth, onboarding, user and organization management, memberships, invitations, role-based access, professional records, licenses, certificates, courses, compliance workflows, notifications, audit logs, billing, team management, and platform-admin tools are not implemented. Directories and route names are organizational scaffolding only. No business models, controllers, feature routes, services, validators, or tests have been implemented in the feature modules.
+### Planned
 
-## Product architecture
+- Invitations and acceptance, additional organization membership management, Operations and Staff roles, and full authorization/RBAC.
+- Tenant-scoped product workflows for professionals, licenses, certificates, courses, compliance, notifications, and audit logs.
+- Platform Super Admin interfaces and controls, billing, and organization/team administration beyond initial onboarding.
+- Fine-grained authorization policies, API versioning, pagination/response compatibility, and the detailed retention/deletion policy.
 
-The target is a **multi-tenant, organization-based SaaS** implemented as two separate applications:
+Folders are scaffolding unless an implementation is explicitly identified above. Do not infer features from a directory name.
 
-1. **Frontend application:** Next.js with the App Router, React, TypeScript, and Tailwind CSS.
-2. **Backend application:** Node.js and Express, organized as a **modular monolith**. Feature modules share one application/process and one API boundary; they are not separate microservices.
-3. **Persistence:** MongoDB accessed through Mongoose. The connection bootstrap exists, but there are no application schemas or persisted domain relationships yet.
+## Target SaaS architecture
 
-### Tenant and role model (planned)
+1. **Frontend:** Next.js App Router, React, TypeScript, and Tailwind CSS.
+2. **Backend:** Node.js and Express ES modules in a modular monolith: modules share one API process and deployment boundary; they are not microservices.
+3. **Persistence:** MongoDB with Mongoose. Sessions are stored separately in the `credenza_sessions` collection.
+4. **Tenancy:** organization-based. Every organization-owned read/write must verify the authenticated user's membership and authorization on the server. A client-supplied organization ID is never proof of access.
 
-- **Platform Super Admin:** platform-wide administration and visibility across organizations.
-- **Organization Admin:** manages an organization and its members and organization-owned resources.
-- **Operations:** organization-scoped operational work, with permissions to be defined during role design.
-- **Staff:** organization-scoped access to the workflows assigned to staff, with permissions to be defined during role design.
+### Planned roles
 
-Every organization-owned read and write must be scoped to an authorized organization. The acting user's membership and permissions must be checked server-side. A client-supplied organization identifier alone must never grant access. Platform Super Admin access is a separate privileged boundary and should be explicitly authorized and audited.
+- **Platform Super Admin:** platform-wide access, separately privileged and audited.
+- **Organization Admin (`ORG_ADMIN`):** initial organization creator is assigned this membership role by the backend. Broader admin permissions remain to be defined.
+- **Operations** and **Staff:** future organization-scoped roles; permissions remain to be specified.
 
-### Authentication and onboarding requirements (planned)
+The current membership schema only accepts `ORG_ADMIN`. It is not a complete RBAC system.
 
-- Support Google OAuth as the planned authentication provider; OAuth credentials and secrets must be provided through environment/secret configuration, never source code.
-- Resolve an authenticated identity to a CREDENZA user account.
-- Support organization registration/onboarding and creation or association of the initial Organization Admin membership.
-- Support invitations, invitation acceptance, and membership lifecycle handling.
-- Establish role/permission checks and tenant context before exposing organization data.
+## Authentication and onboarding
 
-The exact OAuth library, session/token model, invitation expiry rules, and role permission matrix have not been selected or implemented in the current codebase.
+### Implemented
 
-## Core application modules (planned)
+- Google OAuth/OIDC uses `openid`, `email`, and `profile` scopes; PKCE S256; a random one-time state and OIDC nonce held in the pre-auth server session; and ID token audience, nonce, subject, name, and verified-email checks.
+- User email is trimmed/lowercased. Google identity is unique. Conflicting verified email is not silently linked to a different Google identity.
+- Successful login rotates the session ID. HTTP-only cookies are used, with Secure production behavior and configurable SameSite. Tokens are not persisted or returned to the browser.
+- `GET /api/auth/me` returns a safe user projection. Logout requires the authenticated session and configured frontend Origin.
+- After authentication the frontend checks current organization membership and presents onboarding when no active organization exists.
+- Organization creation derives the user and `ORG_ADMIN` role from the server session, validates only name/industry input, and returns a safe organization/membership view.
 
-These are product areas, not currently working features:
+### Still planned
 
-- Auth and user management
-- Organizations, memberships, and invitations
-- Professionals
-- Licenses and certificates
-- Courses
-- Compliance
-- Notifications
-- Audit logs
-- Team management (expected to use organization memberships and role assignments)
-- Billing
-- Platform administration: dashboard, organizations, analytics, activity, and settings
+Invitation flow, membership management, role changes, permissions, and tenant authorization beyond the organization onboarding endpoints. Google login itself does not assign organization membership or a role.
 
-## Data and relationship architecture (planned)
+## Product modules
 
-There are currently no Mongoose domain models. The following describes the intended conceptual boundaries and must be refined when schemas are designed:
+- Auth and user identity/session lifecycle: implemented at initial Google sign-in level; broader user management remains planned.
+- Organizations and initial memberships: onboarding creation/current lookup implemented; general organization/membership management planned.
+- Invitations, professionals, licenses, certificates, courses, compliance, notifications, audit logs, team management, billing, and platform administration: planned.
 
-- A **User** is an account/identity and may participate in more than one organization.
-- An **Organization** is a tenant boundary.
-- A **Membership** associates one user with one organization and carries that member's organization role/status. This supports users who belong to multiple organizations without storing one global organization role on the user.
-- An **Invitation** targets an organization and intended invitee, records the offered role and lifecycle, and becomes or is reconciled with a membership when accepted.
-- **Professionals** are organization-owned records; depending on product decisions they may be linked to a user account, but that relationship is not yet specified in code.
-- **Licenses, certificates, courses, and compliance records** are organization-scoped and may reference professionals and/or one another as domain requirements are defined.
-- **Notifications** and **audit logs** need explicit organization and actor context where applicable; platform-level events require a separate scope.
-- **Billing** is organization/subscription related, but no billing schema or backend module is currently scaffolded.
+## Database architecture and relationships
 
-Use MongoDB document references and indexes deliberately. Define uniqueness (for example, organization membership pairs), lifecycle states, deletion/retention rules, and tenant-scoped query patterns before implementing data access. No current collection names, schemas, indexes, or migrations should be inferred from the empty module folders.
+### Implemented models
 
-## Technology stack in the current manifests
+- **User** (`backend/src/modules/users/models/user.model.js`): `googleId` (required, immutable, unique), `name`, normalized unique `email`, optional `picture`, `emailVerified`, timestamps. Google ID and email have unique indexes.
+- **Organization** (`backend/src/modules/organizations/models/organization.model.js`): required `name` (max 120), unique normalized `slug` (max 100), optional `industry` (max 100), required immutable `createdBy` User reference, `status` (`PROVISIONING`, `ACTIVE`, `INACTIVE`), timestamps. Unique indexes: slug and createdBy. The createdBy index enforces the current first-organization onboarding rule; it does not prevent future memberships in multiple organizations.
+- **Membership** (`backend/src/modules/memberships/models/membership.model.js`): immutable `user` and `organization` references, `role` (currently only `ORG_ADMIN`), `status` (`PROVISIONING`, `ACTIVE`, `INACTIVE`), `joinedAt`, timestamps. Unique compound index `{ user: 1, organization: 1 }`.
 
-Versions are pinned in the package manifests and lockfiles inspected for this documentation update.
+Organization onboarding inserts the organization and a provisioning membership, activates both, and removes partial records on failure where possible. This compensating approach avoids requiring MongoDB replica-set transaction support. If cleanup itself fails, the backend returns a generic support error and emits a safe generic log; operational repair may be needed.
 
-| Area | Current dependency/version |
+### Planned relationships
+
+- A User may join multiple Organizations through Memberships. Initial self-service onboarding is limited to creating one organization per user.
+- An Invitation will target an organization and invitee, record offered role/lifecycle, then create/reconcile a membership on acceptance.
+- Professionals and related credential/learning/compliance records are organization-scoped; exact associations are to be specified with their product requirements.
+- Notifications and audit events carry organization and actor context where appropriate; platform events have separate scope. Billing relates to an organization/subscription.
+
+## Technology stack and versions
+
+Versions are pinned in the current manifests.
+
+| Area | Dependency/version |
 | --- | --- |
-| Frontend framework | Next.js 16.4.6 |
-| UI runtime | React 19.3.1, React DOM 19.3.1 |
-| Frontend language | TypeScript 6.0.3 |
-| Styling | Tailwind CSS 4.3.5 and `@tailwindcss/postcss` 4.3.5 |
-| Frontend lint tooling | ESLint 9.39.5, `eslint-config-next` 16.4.6 |
-| Backend runtime | Node.js (backend manifest requires `>=20.9.0`; Phase 1 verification used Node 22.16.0) |
-| HTTP server | Express 5.3.0 |
-| MongoDB ODM | Mongoose 9.13.1 |
-| Environment loading / CORS | dotenv 18.0.10 / cors 2.8.6 |
+| Frontend | Next.js 16.4.6, React/React DOM 19.3.1 |
+| Language | TypeScript 6.0.3 |
+| Styling | Tailwind CSS 4.3.5, `@tailwindcss/postcss` 4.3.5 |
+| Lint | ESLint 9.39.5, `eslint-config-next` 16.4.6 |
+| Backend runtime | Node.js `>=20.9.0` (verification environment: 22.16.0) |
+| API/database | Express 5.3.0, Mongoose 9.13.1 |
+| Auth/session | `google-auth-library` 11.3.4, `express-session` 1.19.0, `connect-mongo` 6.0.0 |
+| Config/CORS | dotenv 18.0.10, cors 2.8.6 |
 
-Other exact development dependencies are recorded in `frontend/package.json`; complete resolved trees are captured in the respective lockfiles.
-
-## Current source layout
+## Actual source structure
 
 ### Frontend
 
 ```text
 frontend/
-├── app/
-│   ├── (auth)/login/                 # empty scaffold
-│   ├── (auth)/onboarding/            # empty scaffold
-│   ├── dashboard/                   # empty scaffold
-│   ├── professionals/                # empty scaffold
-│   ├── licenses/                     # empty scaffold
-│   ├── certificates/                 # empty scaffold
-│   ├── courses/                      # empty scaffold
-│   ├── compliance/                   # empty scaffold
-│   ├── team/                         # empty scaffold
-│   ├── notifications/                # empty scaffold
-│   ├── audit-logs/                   # empty scaffold
-│   ├── billing/                      # empty scaffold
-│   ├── settings/                     # empty scaffold
-│   ├── super-admin/
-│   │   ├── dashboard/                # empty scaffold
-│   │   ├── organizations/            # empty scaffold
-│   │   ├── analytics/                # empty scaffold
-│   │   ├── activity/                 # empty scaffold
-│   │   └── settings/                 # empty scaffold
-│   ├── globals.css
-│   ├── layout.tsx
-│   └── page.tsx                      # minimal foundation page
-├── components/
-│   ├── layout/ dashboard/ professionals/ licenses/ certificates/
-│   ├── courses/ compliance/ team/ super-admin/ common/  # empty scaffolds
-├── hooks/ lib/ services/ types/      # empty scaffolds
-├── eslint.config.mjs
-├── next.config.ts
-├── postcss.config.mjs
-├── tsconfig.json
-├── package.json
-└── package-lock.json
+|-- app/
+|   |-- (auth)/login/page.tsx
+|   |-- (auth)/onboarding/page.tsx
+|   |-- dashboard/ professionals/ licenses/ certificates/ courses/
+|   |-- compliance/ team/ notifications/ audit-logs/ billing/ settings/
+|   |-- super-admin/{dashboard,organizations,analytics,activity,settings}/
+|   `-- globals.css layout.tsx page.tsx
+|-- components/{layout,dashboard,professionals,licenses,certificates,courses,compliance,team,super-admin,common}/
+|-- hooks/use-auth.ts
+|-- services/{auth,organizations}.ts
+|-- types/{auth,organization}.ts
+|-- lib/
+|-- .env.example
+`-- package.json package-lock.json and Next/TypeScript config
 ```
-
-Next.js also generated `next-env.d.ts` and `AGENTS.md` during frontend verification. `.next/` and `node_modules/` are generated/installed and ignored; they are not application source.
+Only login, onboarding, and the root page contain page behavior. Other named routes/components are scaffolds.
 
 ### Backend
 
 ```text
-backend/
-├── src/
-│   ├── config/ (env.js, database.js)
-│   ├── modules/
-│   │   ├── auth/ users/ organizations/ memberships/ invitations/
-│   │   ├── professionals/ licenses/ certificates/ courses/ compliance/
-│   │   ├── notifications/ audit-logs/ platform-admin/
-│   │   └── each module has empty models/, controllers/, routes/, services/,
-│   │       validators/, and tests/ scaffolds
-│   ├── middleware/ (error-handler.js)
-│   ├── utils/ (logger.js)
-│   ├── jobs/                         # empty scaffold
-│   ├── app.js
-│   └── server.js
-├── .env.example
-├── package.json
-└── package-lock.json
+backend/src/
+|-- config/{env,database}.js
+|-- modules/
+|   |-- auth/{controllers/auth.controller.js,routes/auth.routes.js,services/{google-auth,oauth-state,session}.service.js,validators/oauth.validators.js,tests/*.test.js}
+|   |-- users/models/user.model.js
+|   |-- organizations/{models,controllers,routes,services,validators,tests}/
+|   |-- memberships/{models,tests}/
+|   `-- invitations, professionals, licenses, certificates, courses, compliance, notifications, audit-logs, platform-admin/ # scaffolds
+|-- middleware/{error-handler,require-authenticated-user}.js
+|-- utils/{app-error,logger}.js
+|-- jobs/
+`-- app.js server.js
 ```
+Feature modules use `models/`, `controllers/`, `routes/`, `services/`, `validators/`, and `tests/` as their planned structure; only folders with source files are implemented. Frontend and backend each have their own `package.json` and lockfile.
 
 ## API architecture
 
-### Implemented
+The current API uses the `/api` prefix and has no version segment.
 
-- `GET /api/health` returns HTTP 200 and JSON `{ "status": "ok", "message": "CREDENZA backend is running" }`.
-- Express middleware configures CORS from `CORS_ORIGIN`, parses JSON, logs method/path/status/duration, returns JSON for unmatched routes, and centralizes errors.
-- The API is currently unversioned. The `/api` prefix is present; no module routes or versioning convention is implemented.
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/api/health` | HTTP 200 `{ "status": "ok", "message": "CREDENZA backend is running" }`; does not require Mongo or OAuth to answer. |
+| GET | `/api/auth/google` | Starts Google authorization; returns 503 if OAuth/session config is incomplete. |
+| GET | `/api/auth/google/callback` | Validates callback, verifies Google identity, creates session, redirects to `/login`. |
+| GET | `/api/auth/me` | Safe user projection; 401 unauthenticated; 503 when auth config is missing. |
+| POST | `/api/auth/logout` | Destroys the authenticated session after Origin validation. |
+| GET | `/api/organizations/current` | Requires authenticated session; returns active organization and membership, or `{ "organization": null, "membership": null }`. |
+| POST | `/api/organizations` | Requires authenticated session; body permits only `name` and optional `industry`; creates organization and `ORG_ADMIN` membership; returns 201. |
 
-### Planned
+Organization errors use HTTP 400 for invalid body, 401 for missing authentication, and 409 for slug/user/membership/onboarding conflicts. Error JSON contains a safe message and optional conflict `code`; it does not expose session or user credentials.
 
-Feature routes should be mounted through their modular-monolith boundaries and use shared middleware for authentication, tenant resolution, authorization, validation, and error responses. Route naming/versioning, response envelopes, pagination, and API compatibility policy remain design decisions.
+Future API modules must use server-resolved identity, validation, shared error handling, and tenant-scoped authorization. API compatibility/versioning, response envelopes, and pagination remain undecided.
 
-## Security and tenant isolation requirements
+## Environment and security rules
 
-These are requirements for future implementation, not claims about current protections:
+- Backend reads `backend/.env` via dotenv. `MONGODB_URI` is required; `PORT` defaults to 5000. `FRONTEND_URL`/`CORS_ORIGIN` default to `http://localhost:3000` and must match for credentialed calls.
+- OAuth uses `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, and `SESSION_SECRET` (minimum 32 characters). OAuth configuration may be absent at startup; auth endpoints then report 503. `SESSION_COOKIE_SAME_SITE` defaults to `lax`; `none` requires production HTTPS.
+- Frontend API origin is `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:5000`), documented in `frontend/.env.example`.
+- Never put secrets in source, client bundles, logs, commits, or documentation. `.env`/`.env.local` files are private and ignored.
+- Authenticate every protected operation. Derive user ID and role from trusted server data. Scope reads and writes to authorized membership on the server; validate and normalize all external input. Do not trust organization IDs or roles submitted by clients.
+- Use least privilege, secure cookies, safe response projections, and audit security-sensitive changes. The current onboarding endpoints do not constitute full tenant isolation/RBAC for future product features.
 
-- Validate authentication and authorization on the server for every protected request.
-- Derive tenant access from verified membership/privilege records; scope every organization-owned query, update, and delete.
-- Prevent insecure direct object references and cross-tenant identifier probing.
-- Validate and normalize all request input; do not trust frontend checks.
-- Keep OAuth, database, and signing secrets out of source control; use environment/secret management and rotate exposed credentials.
-- Apply secure session/token handling, CSRF protections where relevant, rate limiting, safe CORS policy, and production-safe error/log redaction when the auth design is selected.
-- Record sensitive administrative actions in auditable events while avoiding secrets and unnecessary personal data in logs.
-- Define data retention, deletion, backup, and privacy expectations before storing credential records.
+## Roadmap
 
-Current code validates `PORT` and the MongoDB URI and defaults the CORS origin; it does not yet provide authentication, tenant isolation, permissions, request schema validation, rate limiting, or audit trails.
+1. **Phase 1 --- Project Foundation and Setup:** completed.
+2. **Phase 2.1 --- Google Authentication:** implemented; live Google verification pending.
+3. **Phase 2.2 --- Organization Onboarding:** initial organization creation/current lookup and first `ORG_ADMIN` membership implemented. Tests and frontend checks are logged in `DEVELOPMENT_LOG.md`.
+4. **Next recommended: Phase 2.3 --- Membership and Invitation Workflow:** define invitation lifecycle, invite/accept flows, and organization membership management. Add tenant authorization and Operations/Staff role policy deliberately before broader organization features.
+5. Later: core professional credential/learning/compliance modules, notifications/audit trails, platform administration, billing, and operational hardening.
 
-## Development roadmap
+## Architectural decisions
 
-1. **Phase 1 — Project Foundation and Setup: completed.** Separate frontend/backend foundations, minimal frontend shell, backend health endpoint, configuration and error/logging groundwork.
-2. **Phase 2 — Authentication and Organization Onboarding: pending.** Google OAuth, user management, organization registration, membership management, and invitation/acceptance workflow. Define security/session and role/tenant boundaries as part of this phase.
-3. **Later phases — Core organization workflows: planned.** Professionals, licenses, certificates, courses, compliance, notifications, audit logs, team, billing, and platform administration. Sequence and detailed acceptance criteria remain to be decided.
-
-## Architectural decisions and constraints
-
-- Keep frontend and backend as separate applications with separate package manifests and dependency trees.
-- Keep the backend a modular monolith; do not split feature modules into microservices without an explicit architecture decision.
-- Keep feature code within module boundaries (models, controllers, routes, services, validators, tests) as work is added.
-- Treat empty folders as scaffolding only; confirm behavior in source code before describing a capability as implemented.
-- Do not add mock business/dashboard data or placeholder business behavior as a substitute for real requirements.
-- Keep secrets in ignored environment configuration, not source files or documentation.
-- Update this context and the development log when decisions, implementation status, or roadmap change.
+- Keep frontend and backend separately installable and deployable; keep backend as a modular monolith.
+- Use server-side MongoDB sessions; do not store OAuth tokens in browser or application records.
+- Model organization-specific roles on Membership, not as a global User role.
+- Assign the initial `ORG_ADMIN` role on the backend only.
+- Keep onboarding compatible with standalone local MongoDB using compensating cleanup rather than requiring transactions.
+- Keep planned features explicitly marked as planned until source code implements and verifies them.

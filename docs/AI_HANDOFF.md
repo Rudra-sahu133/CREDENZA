@@ -1,123 +1,160 @@
 # CREDENZA AI Handoff
 
-## Identity and purpose
+## Project identity
 
-CREDENZA is a SaaS application foundation for organization-based professional credential and compliance management. The target architecture is a separate Next.js frontend plus an Express modular-monolith backend backed by MongoDB/Mongoose.
+CREDENZA is a multi-tenant SaaS application for organizations to manage professional credentials, learning records, and compliance. The frontend and backend are separate projects; the backend is a modular monolith.
 
 ## Current phase
 
-- **Phase 1: Project Foundation and Setup — completed.**
-- **Phase 2: Authentication and Organization Onboarding — pending.**
+- **Phase 1 - Project Foundation and Setup:** completed.
+- **Phase 2.1 - Google Authentication:** implemented; live Google OAuth has not been tested.
+- **Phase 2.2 - Organization Onboarding:** implemented and locally verified.
+- **Next: Phase 2.3 - Membership and Invitation Workflow.** Plan invitation/acceptance and membership lifecycle. Define tenant authorization and future Operations/Staff policies deliberately. Do not expand into unrelated modules without direction.
 
-## Completed implementation
+## Implemented functionality
 
-- Separate frontend and backend packages with lockfiles.
-- Frontend Next.js App Router, React, TypeScript, Tailwind configuration, a minimal CREDENZA home page, and empty future route/component directories.
-- Backend Express app with ES modules, dotenv configuration and validation, CORS, Mongoose connection handling, request logging, centralized not-found/error handling, and graceful database-connect failure behavior.
-- The only implemented API endpoint is `GET /api/health`.
-- Root README and Git ignore configuration.
+- Google OAuth/OIDC authorization code flow with PKCE, state/nonce validation, verified identity upsert, and MongoDB-backed sessions.
+- Safe `/api/auth/me` user projection, logout with Origin validation, and responsive login UI.
+- Authenticated users are directed to `/onboarding`; page checks for an existing active organization before offering create.
+- Organization creation assigns the session user as creator and `ORG_ADMIN` on the backend. Organization and membership are provisioned/activated with compensating cleanup on write failure.
+- Organization creation only accepts `name` and optional `industry`; the client cannot supply trusted `userId`, `createdBy`, or `role` values.
+- No invitation system, Operations/Staff membership support, complete RBAC, super-admin panel, business modules, billing, or payment behavior is implemented.
 
-**Planned only:** Google OAuth, authentication/session handling, users, organizations/onboarding, memberships, invitations and acceptance, roles/permissions, and all business workflows. Empty folders do not represent working routes or data models.
-
-## Actual folder structure
+## Actual source structure
 
 ```text
 .
-├── docs/                              # project context, log, handoff
-├── frontend/
-│   ├── app/
-│   │   ├── (auth)/login/ onboarding/
-│   │   ├── dashboard/ professionals/ licenses/ certificates/ courses/
-│   │   ├── compliance/ team/ notifications/ audit-logs/ billing/ settings/
-│   │   ├── super-admin/dashboard/ organizations/ analytics/ activity/ settings/
-│   │   ├── globals.css layout.tsx page.tsx
-│   ├── components/
-│   │   ├── layout/ dashboard/ professionals/ licenses/ certificates/
-│   │   ├── courses/ compliance/ team/ super-admin/ common/
-│   ├── hooks/ lib/ services/ types/
-│   ├── eslint.config.mjs next.config.ts postcss.config.mjs tsconfig.json
-│   ├── package.json package-lock.json
-│   └── next-env.d.ts AGENTS.md        # generated during frontend setup/verification
-├── backend/
-│   ├── src/config/                    # env.js, database.js
-│   ├── src/modules/{auth,users,organizations,memberships,invitations,
-│   │   professionals,licenses,certificates,courses,compliance,
-│   │   notifications,audit-logs,platform-admin}/
-│   │   └── each module: models/ controllers/ routes/ services/ validators/ tests/
-│   ├── src/middleware/                # error-handler.js
-│   ├── src/utils/                     # logger.js
-│   ├── src/jobs/                      # empty scaffold
-│   ├── src/app.js src/server.js
-│   ├── .env.example package.json package-lock.json
-└── README.md .gitignore
+|-- docs/{PROJECT_CONTEXT,DEVELOPMENT_LOG,AI_HANDOFF}.md
+|-- frontend/
+|   |-- app/(auth)/{login,onboarding}/page.tsx
+|   |-- app/{dashboard,professionals,licenses,certificates,courses,compliance,team,notifications,audit-logs,billing,settings}/ # scaffolds
+|   |-- app/super-admin/{dashboard,organizations,analytics,activity,settings}/ # scaffolds
+|   |-- components/{layout,dashboard,professionals,licenses,certificates,courses,compliance,team,super-admin,common}/ # scaffolds
+|   |-- hooks/use-auth.ts
+|   |-- services/{auth,organizations}.ts
+|   |-- types/{auth,organization}.ts
+|   |-- lib/ # scaffold
+|   `-- package.json package-lock.json and Next/TypeScript configuration
+|-- backend/
+|   |-- src/config/{env,database}.js
+|   |-- src/modules/auth/{controllers,routes,services,validators,tests}/
+|   |-- src/modules/users/models/user.model.js
+|   |-- src/modules/organizations/{models,controllers,routes,services,validators,tests}/
+|   |-- src/modules/memberships/{models,tests}/
+|   |-- src/modules/{invitations,professionals,licenses,certificates,courses,compliance,notifications,audit-logs,platform-admin}/ # scaffolds
+|   |-- src/middleware/{error-handler,require-authenticated-user}.js
+|   |-- src/utils/{app-error,logger}.js
+|   |-- src/jobs/ # scaffold
+|   |-- src/{app,server}.js
+|   `-- package.json package-lock.json and .env.example
+|-- README.md
+`-- .gitignore
 ```
 
-Feature module and frontend route/component directories are scaffolds (with `.gitkeep` files), not implementations. Installed `node_modules/` and generated frontend `.next/` output are ignored and omitted above.
+Directory scaffolds do not imply implemented features. The actual individual source files are discoverable under the paths above.
 
-## Installed stack and versions
+## Installed stack
 
-- Node.js backend engine requirement: `>=20.9.0`; previous verification used Node 22.16.0.
-- Frontend: Next.js 16.4.6, React 19.3.1, React DOM 19.3.1, TypeScript 6.0.3, Tailwind CSS 4.3.5, `@tailwindcss/postcss` 4.3.5.
-- Backend: Express 5.3.0, Mongoose 9.13.1, dotenv 18.0.10, cors 2.8.6.
-- Exact full dependency sets are in `frontend/package.json` and `backend/package.json`; lockfiles pin resolved dependency trees.
+- Node.js `>=20.9.0` (verification runtime: 22.16.0).
+- Frontend: Next.js 16.4.6, React/React DOM 19.3.1, TypeScript 6.0.3, Tailwind CSS 4.3.5, ESLint 9.39.5.
+- Backend: Express 5.3.0, Mongoose 9.13.1, dotenv 18.0.10, cors 2.8.6, `google-auth-library` 11.3.4, `express-session` 1.19.0, `connect-mongo` 6.0.0.
+- Frontend and backend have independent package manifests and lockfiles.
 
-## Important configuration and source files
+## Important files
 
-- `frontend/package.json`, `frontend/next.config.ts`, `frontend/tsconfig.json`, `frontend/postcss.config.mjs`, `frontend/eslint.config.mjs`
-- `frontend/app/layout.tsx`, `frontend/app/globals.css`, `frontend/app/page.tsx`
-- `backend/package.json`, `backend/.env.example`
-- `backend/src/config/env.js`, `backend/src/config/database.js`
-- `backend/src/app.js`, `backend/src/server.js`
-- `backend/src/middleware/error-handler.js`, `backend/src/utils/logger.js`
-- Root `README.md` and `.gitignore`
+- Backend environment validation and database connection: `backend/src/config/env.js`, `backend/src/config/database.js`.
+- Backend app/API wiring: `backend/src/app.js`; executable startup: `backend/src/server.js`.
+- Auth/session: `backend/src/modules/auth/`.
+- User model: `backend/src/modules/users/models/user.model.js`.
+- Organization model/service/routes/validation: `backend/src/modules/organizations/`.
+- Membership model: `backend/src/modules/memberships/models/membership.model.js`.
+- Frontend login/onboarding pages: `frontend/app/(auth)/login/page.tsx`, `frontend/app/(auth)/onboarding/page.tsx`.
+- Frontend API/auth state: `frontend/services/`, `frontend/hooks/use-auth.ts`, `frontend/types/`.
+- Backend environment template: `backend/.env.example`; frontend public API URL template: `frontend/.env.example`.
+
+## Database models
+
+- `User`: Google ID, name, normalized unique email, optional picture, verified-email flag, timestamps; unique Google ID and email indexes.
+- `Organization`: name, unique normalized slug, optional industry, immutable `createdBy` User reference, status (`PROVISIONING`, `ACTIVE`, `INACTIVE`), timestamps; unique slug and creator indexes.
+- `Membership`: immutable user and organization references, currently `ORG_ADMIN` role, status (`PROVISIONING`, `ACTIVE`, `INACTIVE`), `joinedAt`, timestamps; compound unique `{ user: 1, organization: 1 }` index.
+
+The creator index supports the current one-organization self-service onboarding rule. General multi-org membership management remains planned. Onboarding uses compensating deletes/status changes rather than Mongo transactions to support a standalone MongoDB server.
 
 ## API endpoints
 
-| Method | Path | Current behavior |
+| Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/api/health` | Returns HTTP 200 JSON `{ "status": "ok", "message": "CREDENZA backend is running" }` |
+| GET | `/api/health` | HTTP 200 service status. |
+| GET | `/api/auth/google` | Starts Google OAuth; 503 if auth configuration is missing. |
+| GET | `/api/auth/google/callback` | Verifies Google identity and establishes session. |
+| GET | `/api/auth/me` | Safe user projection; 401 without an authenticated session. |
+| POST | `/api/auth/logout` | Authenticated logout with configured Origin validation. |
+| GET | `/api/organizations/current` | Authenticated current org/membership, or both values null. |
+| POST | `/api/organizations` | Authenticated creation; body `{ "name": "...", "industry": "..." }` (industry optional); creator and `ORG_ADMIN` are assigned server-side. |
 
-No authentication, onboarding, user, organization, or business API routes currently exist.
+Example empty state: `{ "organization": null, "membership": null }`.
+
+Example create response (IDs/timestamps are illustrative):
+
+```json
+{
+  "organization": {
+    "id": "<organization-id>",
+    "name": "Northstar Health",
+    "slug": "northstar-health",
+    "industry": "Healthcare",
+    "status": "ACTIVE",
+    "createdAt": "<timestamp>"
+  },
+  "membership": {
+    "id": "<membership-id>",
+    "role": "ORG_ADMIN",
+    "status": "ACTIVE",
+    "joinedAt": "<timestamp>"
+  }
+}
+```
 
 ## Environment requirements
 
-Backend loads `backend/.env` using dotenv. Copy `backend/.env.example` to `.env` and set `MONGODB_URI` for the intended MongoDB instance. `PORT` defaults to 5000 and `CORS_ORIGIN` defaults to `http://localhost:3000`; both are represented in the example file. Environment validation rejects invalid ports or missing/invalid MongoDB URIs. The server logs a MongoDB connection failure and still starts the health API. Keep `.env` and credentials private; `.env` is ignored by Git.
-
-## Known limitations
-
-- Frontend is a minimal landing shell; scaffolded routes do not render feature pages.
-- No Mongoose domain schemas, collections, seeds, migrations, or repository/data-access layer exist.
-- No auth, Google OAuth, sessions/tokens, user/org onboarding, invitations, membership/role checks, or tenant isolation exists.
-- No business endpoints, dashboard data, billing implementation, or job processing exists.
-- The API currently has one health endpoint and no versioning policy.
-- Dependency install/build/health checks below were reported in the previous implementation run; they have not been rerun as part of this documentation-only task.
+- Copy `backend/.env.example` to `backend/.env`, keep credentials private. `MONGODB_URI` is required; `PORT` defaults to 5000.
+- `FRONTEND_URL` and `CORS_ORIGIN` default to `http://localhost:3000` and must match.
+- Google auth configuration uses `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, and a `SESSION_SECRET` of at least 32 characters. Missing auth config leaves health available but auth routes return 503.
+- `SESSION_COOKIE_SAME_SITE` defaults to `lax`; `none` requires production HTTPS.
+- Frontend reads `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:5000`).
+- Never display, copy into docs, or commit `.env` values. No live Google sign-in has been tested.
 
 ## Last verified results
 
-Reported by the previous implementation run (exact date not recorded): frontend production build passed; frontend dev server returned HTTP 200 for `/`; backend started on port 5000; `GET /api/health` returned HTTP 200 and the expected status JSON; MongoDB-unavailable startup still served health with HTTP 200; dependency installation reported zero vulnerabilities for both projects. No dedicated automated test suite was reported.
+Run during Phase 2.2:
 
-## Exact next phase and task
+- `backend`: `node --test --test-force-exit` - 31 passed, 0 failed (includes existing auth tests and new organization/membership tests). Without force-exit the Node test runner retained idle fetch connections after results.
+- `frontend`: `npm run lint` - passed.
+- `frontend`: `npm run build -- --webpack` - passed; `/`, `/login`, and `/onboarding` were generated.
+- `backend`: `npm start` started; `GET /api/health` returned HTTP 200. Unauthenticated `GET /api/organizations/current` returned HTTP 401.
+- No organization write was performed against the configured MongoDB. No live Google OAuth was exercised.
 
-**Phase 2: Authentication and Organization Onboarding** — pending; do not treat any item below as implemented. Planned work:
+## Known limitations
 
-1. Google OAuth.
-2. User management.
-3. Organization registration.
-4. Membership management.
-5. Invitation creation and acceptance workflow.
+- There is no general RBAC or full tenant authorization framework yet; do not treat the initial membership role as proof that future product routes are secure.
+- Only `ORG_ADMIN` is accepted by the Membership model currently. Operations and Staff are future roles.
+- If the compensating cleanup itself fails during organization onboarding, the API reports a generic support error; operational repair/reconciliation may be needed.
+- Current integration tests do not write to a real database. Live MongoDB and Google provider behavior were not exercised for this phase.
 
-Before implementation, establish the auth/session approach, organization onboarding states, membership lifecycle, role/permission matrix for Platform Super Admin, Organization Admin, Operations, and Staff, and tenant isolation rules. Keep this work within the existing modular monolith and separate frontend/backend architecture. Do not begin later business modules as part of Phase 2 unless the user updates scope.
+## Next task
+
+**Phase 2.3 - Membership and Invitation Workflow:** design and implement invitation creation, acceptance, and organization membership lifecycle. Establish role/tenant authorization rules before expanding access. Keep Operations/Staff policies explicit, and stay within the modular-monolith design.
 
 ## Instructions for the next AI agent
 
-1. Read `docs/PROJECT_CONTEXT.md`, `docs/DEVELOPMENT_LOG.md`, and this `docs/AI_HANDOFF.md`.
-2. Inspect the actual source code and package manifests.
-3. Verify the current implementation and relevant commands/results.
-4. Compare documentation with source code and identify inconsistencies before making changes.
-5. Follow the established architecture and preserve module boundaries.
+1. Read `docs/PROJECT_CONTEXT.md`, `docs/DEVELOPMENT_LOG.md`, and this handoff.
+2. Inspect the actual source code.
+3. Verify the current implementation.
+4. Compare documentation with the source and identify inconsistencies before changes.
+5. Follow the established architecture.
 6. Never rewrite existing functionality unnecessarily.
-7. Update all relevant documentation after each completed task; record only observed dates, commits, and verification results.
-8. Never expose secrets or credentials in code, logs, commits, or documentation.
-9. Ask the user before making major architectural changes.
+7. Update documentation after every completed task.
+8. Never expose secrets or credentials.
+9. Ask before making major architectural changes.
 
-These instructions are provider-independent and apply to any AI agent or human contributor continuing the project.
+These instructions are independent of any particular AI provider.

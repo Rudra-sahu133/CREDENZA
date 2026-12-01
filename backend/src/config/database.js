@@ -6,7 +6,7 @@ export async function connectDatabase() {
     await mongoose.connect(env.mongoUri, { serverSelectionTimeoutMS: 5000 });
     console.info("MongoDB connected.");
   } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
+    console.error("MongoDB connection failed:", error.name || "UnknownError");
     throw error;
   }
 }

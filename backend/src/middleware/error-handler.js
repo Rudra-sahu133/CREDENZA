@@ -3,11 +3,11 @@ export function notFoundHandler(req, res, next) {
 }
 
 export function errorHandler(error, req, res, _next) {
-  console.error(error);
   const status = Number.isInteger(error.status) ? error.status : 500;
+  // Avoid logging third-party error objects, which can contain OAuth response data.
+  console.error(`Request failed: ${req.method} ${req.path} (${status})`);
   res.status(status).json({
-    error: status >= 500 && process.env.NODE_ENV === "production"
-      ? "Internal server error"
-      : error.message || "Internal server error",
+    error: status >= 500 && !error.expose ? "Internal server error" : error.message || "Request failed",
+    ...(error.code ? { code: error.code } : {}),
   });
 }
