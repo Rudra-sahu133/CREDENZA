@@ -15,9 +15,8 @@ const membershipSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ["ORG_ADMIN"],
+    enum: ["ORG_ADMIN", "OPERATIONS", "STAFF"],
     required: true,
-    immutable: true,
   },
   status: {
     type: String,
@@ -35,6 +34,7 @@ membershipSchema.index(
   { user: 1, organization: 1 },
   { unique: true, name: "uniq_membership_user_organization" },
 );
+membershipSchema.index({ organization: 1, status: 1, role: 1 }, { name: "idx_membership_org_status_role" });
 
 const Membership = mongoose.models.Membership || mongoose.model("Membership", membershipSchema);
 

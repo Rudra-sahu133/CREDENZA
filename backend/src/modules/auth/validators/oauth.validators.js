@@ -8,6 +8,16 @@ export function getSingleQueryString(value, fieldName, { required = true, maxLen
   return value;
 }
 
+export function getSafePostAuthReturnTo(value) {
+  if (value === undefined) return undefined;
+  if (value !== "/invitations/accept") {
+    const error = new Error("Invalid post-authentication destination.");
+    error.status = 400;
+    throw error;
+  }
+  return value;
+}
+
 export function assertVerifiedGoogleIdentity(payload, expectedNonce) {
   const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
   const subject = typeof payload?.sub === "string" ? payload.sub.trim() : "";

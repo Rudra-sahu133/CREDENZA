@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { createOrganization, fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
@@ -9,6 +10,7 @@ import type { CurrentOrganization } from "@/types/organization";
 type OnboardingState = "checking" | "create" | "complete" | "error";
 
 export default function OrganizationOnboardingPage() {
+  const router = useRouter();
   const auth = useAuth();
   const [state, setState] = useState<OnboardingState>("checking");
   const [current, setCurrent] = useState<CurrentOrganization | null>(null);
@@ -29,21 +31,41 @@ export default function OrganizationOnboardingPage() {
     if (auth.status !== "authenticated") return;
     let active = true;
     fetchCurrentOrganization().then((result) => {
-      if (active) setCurrentState(result);
+      if (!active) return;
+      if (result.organization && result.membership) router.replace("/dashboard");
+      else setCurrentState(result);
     }).catch((cause: unknown) => {
       if (!active) return;
+      if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) {
+        router.replace("/organizations/select");
+        return;
+      }
+      if (cause instanceof OrganizationApiError && cause.status === 401) {
+        router.replace("/login");
+        return;
+      }
       setRequestError(cause instanceof Error ? cause.message : "Unable to load your organization.");
       setState("error");
     });
     return () => { active = false; };
-  }, [auth.status, setCurrentState]);
+  }, [auth.status, router, setCurrentState]);
 
   async function reloadCurrentOrganization() {
     setState("checking");
     setRequestError(null);
     try {
-      setCurrentState(await fetchCurrentOrganization());
+      const result = await fetchCurrentOrganization();
+      if (result.organization && result.membership) router.replace("/dashboard");
+      else setCurrentState(result);
     } catch (cause) {
+      if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) {
+        router.replace("/organizations/select");
+        return;
+      }
+      if (cause instanceof OrganizationApiError && cause.status === 401) {
+        router.replace("/login");
+        return;
+      }
       setRequestError(cause instanceof Error ? cause.message : "Unable to load your organization.");
       setState("error");
     }
@@ -94,12 +116,20 @@ export default function OrganizationOnboardingPage() {
     } catch (cause) {
       if (cause instanceof OrganizationApiError && cause.code === "SLUG_TAKEN") {
         setNameError(cause.message);
-      } else if (cause instanceof OrganizationApiError && ["ORGANIZATION_ALREADY_EXISTS", "ONBOARDING_IN_PROGRESS"].includes(cause.code ?? "")) {
+      } else if (cause instanceof OrganizationApiError && ["ORGANIZATION_ALREADY_EXISTS", "ORGANIZATION_MEMBERSHIP_EXISTS", "ONBOARDING_IN_PROGRESS"].includes(cause.code ?? "")) {
         try {
           const result = await fetchCurrentOrganization();
-          if (result.organization && result.membership) setCurrentState(result);
+          if (result.organization && result.membership) router.replace("/dashboard");
           else setRequestError(cause.message);
-        } catch {
+        } catch (lookupError) {
+          if (lookupError instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(lookupError.code ?? "")) {
+            router.replace("/organizations/select");
+            return;
+          }
+          if (lookupError instanceof OrganizationApiError && lookupError.status === 401) {
+            router.replace("/login");
+            return;
+          }
           setRequestError(cause.message);
         }
       } else {
@@ -227,12 +257,13 @@ export default function OrganizationOnboardingPage() {
               <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6">
                 <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">Setup complete</span>
                 <h2 className="mt-4 text-2xl font-semibold tracking-tight">{current.organization.name}</h2>
-                <p className="mt-2 text-sm leading-6 text-slate-600">Your organization is ready. You are its first Organization Admin.</p>
+                <p className="mt-2 text-sm leading-6 text-slate-600">Your organization is ready and your membership is active.</p>
                 <div className="mt-5 flex items-center justify-between gap-4 rounded-xl bg-white px-4 py-3">
                   <span className="text-sm text-slate-500">Your role</span>
-                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">ORG_ADMIN</span>
+                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">{current.membership.role}</span>
                 </div>
                 <p className="mt-4 text-xs text-slate-500">Organization slug: <span className="font-medium text-slate-700">{current.organization.slug}</span></p>
+                <Link href="/dashboard" className="mt-6 inline-flex rounded-xl bg-[#173b70] px-5 py-3 text-sm font-semibold text-white hover:bg-[#10264a]">Continue to dashboard</Link>
               </div>
             )}
 

@@ -6,8 +6,8 @@ export function createOAuthState() {
   return randomBytes(32).toString("base64url");
 }
 
-export function storeOAuthTransaction(session, { state, nonce, codeVerifier, now = Date.now() }) {
-  session.oauthTransaction = { state, nonce, codeVerifier, createdAt: now };
+export function storeOAuthTransaction(session, { state, nonce, codeVerifier, returnTo, now = Date.now() }) {
+  session.oauthTransaction = { state, nonce, codeVerifier, ...(returnTo ? { returnTo } : {}), createdAt: now };
 }
 
 export function consumeOAuthTransaction(session, suppliedState, now = Date.now()) {

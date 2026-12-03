@@ -17,6 +17,7 @@ coverage/
 # Logs and local state
 *.log
 npm-debug.log*
+backend/.local-mail/
 .DS_Store
 Thumbs.db
 .vscode/

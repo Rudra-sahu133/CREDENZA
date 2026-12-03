@@ -15,6 +15,16 @@ const googleClientSecret = configuredValue(process.env.GOOGLE_CLIENT_SECRET);
 const googleCallbackUrl = process.env.GOOGLE_CALLBACK_URL?.trim() || "http://localhost:5000/api/auth/google/callback";
 const sessionSecret = configuredValue(process.env.SESSION_SECRET);
 const sessionCookieSameSite = (process.env.SESSION_COOKIE_SAME_SITE?.trim() || "lax").toLowerCase();
+const nodeEnv = process.env.NODE_ENV ?? "development";
+const invitationEmailMode = process.env.INVITATION_EMAIL_MODE?.trim().toLowerCase()
+  || (nodeEnv === "development" ? "local-outbox" : "unconfigured");
+const invitationEmailFromValue = process.env.INVITATION_EMAIL_FROM?.trim() || "";
+const invitationEmailFrom = invitationEmailFromValue || "CREDENZA <no-reply@localhost>";
+const smtpHost = process.env.SMTP_HOST?.trim() || "";
+const smtpPort = Number(process.env.SMTP_PORT ?? 587);
+const smtpSecureValue = process.env.SMTP_SECURE?.trim().toLowerCase() || (smtpPort === 465 ? "true" : "false");
+const smtpUser = process.env.SMTP_USER ?? "";
+const smtpPassword = process.env.SMTP_PASSWORD ?? "";
 
 const errors = [];
 function parseOrigin(value, name) {
@@ -64,6 +74,20 @@ if (!["lax", "strict", "none"].includes(sessionCookieSameSite)) {
 if (sessionCookieSameSite === "none" && process.env.NODE_ENV !== "production") {
   errors.push("SESSION_COOKIE_SAME_SITE=none requires NODE_ENV=production and HTTPS.");
 }
+if (!["local-outbox", "smtp", "unconfigured"].includes(invitationEmailMode)) {
+  errors.push("INVITATION_EMAIL_MODE must be local-outbox, smtp, or unconfigured.");
+}
+if (invitationEmailMode === "smtp") {
+  if (!smtpHost) errors.push("SMTP_HOST is required when INVITATION_EMAIL_MODE=smtp.");
+  if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) errors.push("SMTP_PORT must be an integer between 1 and 65535.");
+  if (!smtpUser.trim()) errors.push("SMTP_USER is required when INVITATION_EMAIL_MODE=smtp.");
+  if (!smtpPassword.trim()) errors.push("SMTP_PASSWORD is required when INVITATION_EMAIL_MODE=smtp.");
+  if (!invitationEmailFromValue) errors.push("INVITATION_EMAIL_FROM is required when INVITATION_EMAIL_MODE=smtp.");
+}
+if (!["true", "false"].includes(smtpSecureValue)) errors.push("SMTP_SECURE must be true or false.");
+if (invitationEmailFrom.length > 320 || /[\r\n]/.test(invitationEmailFrom)) {
+  errors.push("INVITATION_EMAIL_FROM must be a single-line address of 320 characters or fewer.");
+}
 if (process.env.NODE_ENV === "production") {
   if (!frontendOrigin.startsWith("https://")) errors.push("FRONTEND_URL must use HTTPS in production.");
   if (!googleCallbackUrl.startsWith("https://")) errors.push("GOOGLE_CALLBACK_URL must use HTTPS in production.");
@@ -82,7 +106,7 @@ if (!googleCallbackUrl) missingOAuthConfiguration.push("GOOGLE_CALLBACK_URL");
 if (!sessionSecret) missingOAuthConfiguration.push("SESSION_SECRET");
 
 export const env = Object.freeze({
-  nodeEnv: process.env.NODE_ENV ?? "development",
+  nodeEnv,
   port,
   mongoUri,
   corsOrigin,
@@ -92,6 +116,15 @@ export const env = Object.freeze({
   googleCallbackUrl,
   sessionSecret,
   sessionCookieSameSite,
+  invitationEmailMode,
+  invitationEmailFrom,
+  smtp: {
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecureValue === "true",
+    user: smtpUser,
+    password: smtpPassword,
+  },
   oauthConfigured: missingOAuthConfiguration.length === 0,
   missingOAuthConfiguration,
 });

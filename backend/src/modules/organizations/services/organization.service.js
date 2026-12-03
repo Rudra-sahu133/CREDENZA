@@ -81,15 +81,34 @@ export function createOrganizationService({ organizationModel, membershipModel }
   }
 
   return {
-    async getCurrentForUser(userId) {
-      const membership = await membershipModel.findOne({ user: userId, status: "ACTIVE" });
+    async getCurrentForUser(userId, activeOrganizationId) {
+      let membership;
+      if (activeOrganizationId) {
+        membership = await membershipModel.findOne({ user: userId, organization: activeOrganizationId, status: "ACTIVE" });
+        if (!membership) throw new AppError(403, "You do not have active access to this organization.", "ORGANIZATION_ACCESS_DENIED");
+      } else {
+        const memberships = await membershipModel.find({ user: userId, status: "ACTIVE" }).limit(2);
+        if (memberships.length > 1) {
+          throw new AppError(409, "Select an active organization before continuing.", "ACTIVE_ORGANIZATION_REQUIRED");
+        }
+        if (!memberships.length) {
+          const existingMembership = await membershipModel.findOne({ user: userId });
+          if (existingMembership?.status === "PROVISIONING") {
+            throw new AppError(409, "Organization membership setup is still in progress. Please retry shortly.", "ONBOARDING_IN_PROGRESS");
+          }
+          if (existingMembership) {
+            throw new AppError(403, "Your organization membership is inactive. Ask an Organization Admin to reactivate it.", "ORGANIZATION_MEMBERSHIP_INACTIVE");
+          }
+        }
+        [membership] = memberships;
+      }
       if (!membership) return { organization: null, membership: null };
 
       const organization = await organizationModel.findOne({
         _id: membership.organization,
         status: "ACTIVE",
       });
-      if (!organization) return { organization: null, membership: null };
+      if (!organization) throw new AppError(403, "This organization is unavailable.", "ORGANIZATION_ACCESS_DENIED");
 
       return {
         organization: organizationView(organization),
@@ -97,19 +116,50 @@ export function createOrganizationService({ organizationModel, membershipModel }
       };
     },
 
+    async listAvailableForUser(userId) {
+      const memberships = await membershipModel.find({ user: userId, status: "ACTIVE" });
+      if (!memberships.length) {
+        return { choices: [], hasMembership: Boolean(await membershipModel.findOne({ user: userId })) };
+      }
+
+      const membershipByOrganization = new Map(memberships.map((membership) => [String(membership.organization), membership]));
+      const organizations = await organizationModel.find({
+        _id: { $in: [...membershipByOrganization.keys()] },
+        status: "ACTIVE",
+      });
+
+      return {
+        choices: organizations.map((organization) => ({
+          organization: organizationView(organization),
+          membership: membershipView(membershipByOrganization.get(String(organization._id ?? organization.id))),
+        })),
+        hasMembership: true,
+      };
+    },
+
+    async selectActiveForUser(userId, organizationId) {
+      const membership = await membershipModel.findOne({ user: userId, organization: organizationId, status: "ACTIVE" });
+      if (!membership) throw new AppError(403, "You do not have active access to this organization.", "ORGANIZATION_ACCESS_DENIED");
+
+      const organization = await organizationModel.findOne({ _id: organizationId, status: "ACTIVE" });
+      if (!organization) throw new AppError(403, "This organization is unavailable.", "ORGANIZATION_ACCESS_DENIED");
+
+      return { organization: organizationView(organization), membership: membershipView(membership) };
+    },
+
     async createForUser(userId, body) {
       const input = validateCreateOrganizationBody(body);
 
-      const currentMembership = await membershipModel.findOne({
-        user: userId,
-        status: { $in: ["PROVISIONING", "ACTIVE"] },
-      });
+      const currentMembership = await membershipModel.findOne({ user: userId });
       if (currentMembership) {
         const currentOrganization = await organizationModel.findOne({ _id: currentMembership.organization });
         if (currentOrganization?.status === "ACTIVE" && currentMembership.status === "ACTIVE") {
           throw new AppError(409, "You already belong to an organization.", "ORGANIZATION_ALREADY_EXISTS");
         }
-        throw new AppError(409, "Organization setup is already in progress. Please retry shortly.", "ONBOARDING_IN_PROGRESS");
+        if (currentMembership.status === "PROVISIONING") {
+          throw new AppError(409, "Organization setup is already in progress. Please retry shortly.", "ONBOARDING_IN_PROGRESS");
+        }
+        throw new AppError(409, "You already have an organization membership. Ask an Organization Admin for access.", "ORGANIZATION_MEMBERSHIP_EXISTS");
       }
 
       const previouslyCreated = await organizationModel.findOne({ createdBy: userId });

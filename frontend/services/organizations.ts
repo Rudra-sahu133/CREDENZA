@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from "@/services/auth";
-import type { CurrentOrganization } from "@/types/organization";
+import type { CurrentOrganization, OrganizationChoices } from "@/types/organization";
 
 export class OrganizationApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -8,12 +8,12 @@ export class OrganizationApiError extends Error {
   }
 }
 
-async function readResponse(response: Response) {
+async function readResponse<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new OrganizationApiError(payload.error || "Organization request failed.", response.status, payload.code);
   }
-  return payload as CurrentOrganization;
+  return payload as T;
 }
 
 export async function fetchCurrentOrganization(): Promise<CurrentOrganization> {
@@ -22,7 +22,7 @@ export async function fetchCurrentOrganization(): Promise<CurrentOrganization> {
     cache: "no-store",
     headers: { Accept: "application/json" },
   });
-  return readResponse(response);
+  return readResponse<CurrentOrganization>(response);
 }
 
 export async function createOrganization(input: { name: string; industry?: string }): Promise<CurrentOrganization> {
@@ -35,5 +35,27 @@ export async function createOrganization(input: { name: string; industry?: strin
     },
     body: JSON.stringify(input),
   });
-  return readResponse(response);
+  return readResponse<CurrentOrganization>(response);
+}
+
+export async function fetchOrganizationChoices(): Promise<OrganizationChoices> {
+  const response = await fetch(`${getApiBaseUrl()}/api/organizations/available`, {
+    credentials: "include",
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+  return readResponse<OrganizationChoices>(response);
+}
+
+export async function selectActiveOrganization(organizationId: string): Promise<CurrentOrganization> {
+  const response = await fetch(`${getApiBaseUrl()}/api/organizations/active`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ organizationId }),
+  });
+  return readResponse<CurrentOrganization>(response);
 }

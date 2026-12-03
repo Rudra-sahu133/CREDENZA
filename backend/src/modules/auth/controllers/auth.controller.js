@@ -6,7 +6,7 @@ import {
   createOAuthState,
   storeOAuthTransaction,
 } from "../services/oauth-state.service.js";
-import { assertVerifiedGoogleIdentity, getSingleQueryString } from "../validators/oauth.validators.js";
+import { assertVerifiedGoogleIdentity, getSafePostAuthReturnTo, getSingleQueryString } from "../validators/oauth.validators.js";
 
 function saveSession(session) {
   return new Promise((resolve, reject) => {
@@ -27,9 +27,10 @@ export function createAuthController({ config, oauthClient, userModel }) {
     async startGoogle(req, res, next) {
       try {
         const { codeVerifier, codeChallenge } = await oauthClient.generateCodeVerifierAsync();
+        const returnTo = getSafePostAuthReturnTo(req.query.returnTo);
         const state = createOAuthState();
         const nonce = randomBytes(32).toString("base64url");
-        storeOAuthTransaction(req.session, { state, nonce, codeVerifier });
+        storeOAuthTransaction(req.session, { state, nonce, codeVerifier, returnTo });
         await saveSession(req.session);
 
         const authorizationUrl = oauthClient.generateAuthUrl({
@@ -76,7 +77,7 @@ export function createAuthController({ config, oauthClient, userModel }) {
         req.session.userId = String(user._id ?? user.id);
         await saveSession(req.session);
 
-        return res.redirect(303, `${config.frontendUrl}/login`);
+        return res.redirect(303, transaction.returnTo ? `${config.frontendUrl}${transaction.returnTo}` : `${config.frontendUrl}/login`);
       } catch (error) {
         return next(error instanceof AppError ? error : new AppError(502, "Google sign-in could not be completed. Please try again."));
       }

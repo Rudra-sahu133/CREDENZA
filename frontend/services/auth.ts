@@ -13,8 +13,10 @@ export class AuthApiError extends Error {
   }
 }
 
-export function getGoogleLoginUrl() {
-  return `${apiBaseUrl}/api/auth/google`;
+export function getGoogleLoginUrl(returnTo?: string) {
+  const loginUrl = new URL(`${apiBaseUrl}/api/auth/google`);
+  if (returnTo) loginUrl.searchParams.set("returnTo", returnTo);
+  return loginUrl.toString();
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser | null> {

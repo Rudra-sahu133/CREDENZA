@@ -6,7 +6,7 @@ import {
   OAUTH_TRANSACTION_TTL_MS,
   storeOAuthTransaction,
 } from "../services/oauth-state.service.js";
-import { assertVerifiedGoogleIdentity, getSingleQueryString } from "../validators/oauth.validators.js";
+import { assertVerifiedGoogleIdentity, getSafePostAuthReturnTo, getSingleQueryString } from "../validators/oauth.validators.js";
 
 test("OAuth state is high entropy, validated, and accepted only once", () => {
   const session = {};
@@ -44,4 +44,11 @@ test("OAuth callback inputs and Google identity claims are validated", () => {
   }, "expected");
   assert.equal(identity.email, "user@example.com");
   assert.equal(identity.emailVerified, true);
+});
+
+test("post-authentication destination only permits a local invitation acceptance link", () => {
+  assert.equal(getSafePostAuthReturnTo("/invitations/accept"), "/invitations/accept");
+  assert.throws(() => getSafePostAuthReturnTo("https://attacker.example"), { status: 400 });
+  assert.throws(() => getSafePostAuthReturnTo("/invitations/accept?token=raw-token"), { status: 400 });
+  assert.throws(() => getSafePostAuthReturnTo("/login?next=https://attacker.example"), { status: 400 });
 });

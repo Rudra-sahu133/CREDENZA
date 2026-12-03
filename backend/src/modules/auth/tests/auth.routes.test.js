@@ -220,6 +220,26 @@ test("OAuth creates an account session, /me returns safe user data, and logout d
 
     const afterLogout = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: authenticatedCookie } });
     assert.equal(afterLogout.status, 401);
+
+    const repeatedLogout = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Cookie: authenticatedCookie, Origin: configured.frontendUrl },
+    });
+    assert.equal(repeatedLogout.status, 204, "an expired session should still be clearable");
+    assert.match(repeatedLogout.headers.get("set-cookie"), /Max-Age=0|Expires=/);
+  });
+});
+
+test("logout succeeds and clears the cookie when no session exists", async () => {
+  const app = createApp({ config: configured, sessionStore: new session.MemoryStore(), oauthClient: fakeOAuthClient(), userModel: fakeUserModel() });
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Origin: configured.frontendUrl },
+    });
+    assert.equal(response.status, 204);
+    assert.match(response.headers.get("set-cookie"), /credenza\.sid=/);
+    assert.match(response.headers.get("set-cookie"), /Max-Age=0|Expires=/);
   });
 });
 

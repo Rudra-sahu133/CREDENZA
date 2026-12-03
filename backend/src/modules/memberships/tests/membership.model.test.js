@@ -22,16 +22,16 @@ test("Membership requires user, organization, and role; defaults to provisioning
   assert.equal(Membership.schema.options.timestamps, true);
 });
 
-test("Membership uses a compound unique user/organization index and limits phase 2.2 role", async () => {
+test("Membership uses a compound unique user/organization index and supports organization roles", async () => {
   const uniqueIndex = Membership.schema.indexes().find(([fields, options]) =>
     options.unique && fields.user === 1 && fields.organization === 1,
   );
   assert.ok(uniqueIndex);
 
-  const invalidRole = new Membership({
-    user: "507f1f77bcf86cd799439011",
-    organization: "507f1f77bcf86cd799439012",
-    role: "PLATFORM_SUPER_ADMIN",
-  });
+  for (const role of ["ORG_ADMIN", "OPERATIONS", "STAFF"]) {
+    const membership = new Membership({ user: "507f1f77bcf86cd799439011", organization: "507f1f77bcf86cd799439012", role });
+    await membership.validate();
+  }
+  const invalidRole = new Membership({ user: "507f1f77bcf86cd799439011", organization: "507f1f77bcf86cd799439012", role: "PLATFORM_SUPER_ADMIN" });
   await assert.rejects(invalidRole.validate(), (error) => Boolean(error.errors.role));
 });

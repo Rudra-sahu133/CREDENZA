@@ -1,6 +1,6 @@
 # CREDENZA
 
-CREDENZA is a SaaS platform for managing professional credentials and organizational compliance. The current implementation provides separate frontend and backend applications, Google authentication, and initial organization onboarding. Invitations and broader business workflows remain planned.
+CREDENZA is a SaaS platform for managing professional credentials and organizational compliance. The current implementation provides separate frontend and backend applications, Google authentication, organization onboarding, and an initial team invitation and membership workflow. Broader business workflows remain planned.
 
 ## Technology stack
 
@@ -81,4 +81,13 @@ Google sign-in has not been verified against live Google credentials in this rep
 - `GET /api/organizations/current` requires an authenticated session and returns the active organization and membership, or `{ "organization": null, "membership": null }`.
 - `POST /api/organizations` requires an authenticated session and accepts only an organization `name` and optional `industry`. The backend assigns the creator and initial `ORG_ADMIN` membership.
 
-Users who sign in are directed to `/onboarding` to create their first organization. This initial flow does not include invitations, additional member management, or full RBAC.
+Users who sign in are directed to `/onboarding` to create their first organization.
+
+## Team and invitation endpoints
+
+- `GET /api/memberships` lists safe member details for the active organization.
+- `PATCH /api/memberships/:membershipId/role` and `/status` let an Organization Admin manage member role/status while preserving at least one active Organization Admin.
+- `POST /api/invitations`, `GET /api/invitations`, `POST /api/invitations/:invitationId/resend`, and `/revoke` are Organization Admin operations scoped to the active organization.
+- `POST /api/invitations/accept` accepts a token for an authenticated Google user with a verified matching email.
+
+The active organization is resolved from server-side session context and an active membership check. There is no organization switcher or complete RBAC policy yet. Development invitations use a local outbox under ignored `backend/.local-mail/`; production delivery requires SMTP configuration. See [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md) and `backend/.env.example` for current details.

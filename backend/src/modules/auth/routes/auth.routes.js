@@ -29,7 +29,7 @@ export function createAuthRouter({ config, oauthClient, userModel }) {
       return next(new AppError(403, "Request origin is not allowed."));
     }
     return next();
-  }, requireUser, controller.logout);
+  }, controller.logout);
 
   return router;
 }

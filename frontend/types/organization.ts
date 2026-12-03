@@ -9,7 +9,7 @@ export type Organization = {
 
 export type OrganizationMembership = {
   id: string;
-  role: "ORG_ADMIN";
+  role: "ORG_ADMIN" | "OPERATIONS" | "STAFF";
   status: "ACTIVE";
   joinedAt: string;
 };
@@ -17,4 +17,14 @@ export type OrganizationMembership = {
 export type CurrentOrganization = {
   organization: Organization | null;
   membership: OrganizationMembership | null;
+};
+
+export type OrganizationChoice = {
+  organization: Organization;
+  membership: OrganizationMembership;
+};
+
+export type OrganizationChoices = {
+  choices: OrganizationChoice[];
+  hasMembership: boolean;
 };

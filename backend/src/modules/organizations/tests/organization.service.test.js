@@ -13,6 +13,10 @@ function createModels(overrides = {}) {
       if (query.createdBy) return organizations.find((entry) => entry.createdBy === query.createdBy) ?? null;
       return organizations.find((entry) => String(entry._id) === String(query._id) && (!query.status || entry.status === query.status)) ?? null;
     },
+    async find(query) {
+      const ids = query._id?.$in?.map(String) ?? [];
+      return organizations.filter((entry) => ids.includes(String(entry._id)) && (!query.status || entry.status === query.status));
+    },
     async create(data) {
       const created = { _id: `org-${++organizationSequence}`, ...data, createdAt: new Date("2026-12-01T00:00:00Z") };
       organizations.push(created);
@@ -37,7 +41,14 @@ function createModels(overrides = {}) {
       if (query._id) {
         return memberships.find((entry) => String(entry._id) === String(query._id) && String(entry.user) === String(query.user)) ?? null;
       }
-      return memberships.find((entry) => String(entry.user) === String(query.user) && entry.status === query.status) ?? null;
+      return memberships.find((entry) => String(entry.user) === String(query.user) && (!query.status || entry.status === query.status) && (!query.organization || String(entry.organization) === String(query.organization))) ?? null;
+    },
+    find(query) {
+      const results = memberships.filter((entry) => String(entry.user) === String(query.user) && entry.status === query.status);
+      return {
+        limit: async (count) => results.slice(0, count),
+        then: (resolve, reject) => Promise.resolve(results).then(resolve, reject),
+      };
     },
     async create(data) {
       const created = { _id: `membership-${++membershipSequence}`, ...data };
@@ -187,11 +198,70 @@ test("current organization lookup returns the member-safe view or explicit empty
   });
   const service = createOrganizationService(models);
 
-  const result = await service.getCurrentForUser("session-user-1");
+  const result = await service.getCurrentForUser("session-user-1", "org-1");
   assert.equal(result.organization.name, "Northstar Health");
   assert.equal(result.membership.role, "ORG_ADMIN");
   assert.equal(JSON.stringify(result).includes("private-user-id"), false);
 
   const empty = await createOrganizationService(createModels()).getCurrentForUser("session-user-2");
   assert.deepEqual(empty, { organization: null, membership: null });
+});
+
+test("current organization lookup requires server context when a user belongs to multiple organizations", async () => {
+  const models = createModels({
+    membershipModel: {
+      find() { return { limit: async () => [{ organization: "org-1" }, { organization: "org-2" }] }; },
+    },
+  });
+  await assert.rejects(createOrganizationService(models).getCurrentForUser("session-user-1"), {
+    status: 409,
+    code: "ACTIVE_ORGANIZATION_REQUIRED",
+  });
+});
+
+test("organization choices include only active organizations and each user's actual membership role", async () => {
+  const models = createModels();
+  models.organizations.push(
+    { _id: "org-1", name: "Northstar", slug: "northstar", status: "ACTIVE" },
+    { _id: "org-2", name: "Juniper", slug: "juniper", status: "ACTIVE" },
+    { _id: "org-3", name: "Archived", slug: "archived", status: "INACTIVE" },
+  );
+  models.memberships.push(
+    { _id: "membership-1", user: "user-1", organization: "org-1", role: "ORG_ADMIN", status: "ACTIVE" },
+    { _id: "membership-2", user: "user-1", organization: "org-2", role: "OPERATIONS", status: "ACTIVE" },
+    { _id: "membership-3", user: "user-1", organization: "org-3", role: "STAFF", status: "ACTIVE" },
+    { _id: "membership-other", user: "user-2", organization: "org-1", role: "STAFF", status: "ACTIVE" },
+  );
+
+  const result = await createOrganizationService(models).listAvailableForUser("user-1");
+  assert.deepEqual(result.choices.map(({ organization, membership }) => [organization.id, membership.role]), [
+    ["org-1", "ORG_ADMIN"],
+    ["org-2", "OPERATIONS"],
+  ]);
+  assert.equal(JSON.stringify(result).includes("user-1"), false);
+});
+
+test("active organization selection verifies an active membership for the requesting user", async () => {
+  const models = createModels();
+  models.organizations.push({ _id: "org-1", name: "Northstar", slug: "northstar", status: "ACTIVE" });
+  models.memberships.push({ _id: "membership-1", user: "user-1", organization: "org-1", role: "OPERATIONS", status: "ACTIVE" });
+  const service = createOrganizationService(models);
+
+  const selected = await service.selectActiveForUser("user-1", "org-1");
+  assert.equal(selected.organization.name, "Northstar");
+  assert.equal(selected.membership.role, "OPERATIONS");
+  await assert.rejects(service.selectActiveForUser("user-2", "org-1"), {
+    status: 403,
+    code: "ORGANIZATION_ACCESS_DENIED",
+  });
+});
+
+test("an inactive membership is neither treated as a new user nor allowed to create another organization", async () => {
+  const models = createModels();
+  models.memberships.push({ _id: "membership-old", user: "user-1", organization: "org-old", role: "STAFF", status: "INACTIVE" });
+  const service = createOrganizationService(models);
+
+  await assert.rejects(service.getCurrentForUser("user-1"), { code: "ORGANIZATION_MEMBERSHIP_INACTIVE", status: 403 });
+  await assert.rejects(service.createForUser("user-1", { name: "New Org" }), { code: "ORGANIZATION_MEMBERSHIP_EXISTS", status: 409 });
+  assert.equal(models.organizations.length, 0);
 });

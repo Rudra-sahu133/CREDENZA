@@ -33,6 +33,10 @@ const organizationSchema = new mongoose.Schema({
     required: true,
     default: "PROVISIONING",
   },
+  membershipMutationLock: {
+    token: { type: String, default: null, select: false },
+    expiresAt: { type: Date, default: null, select: false },
+  },
 }, { timestamps: true });
 
 organizationSchema.index({ slug: 1 }, { unique: true, name: "uniq_organization_slug" });

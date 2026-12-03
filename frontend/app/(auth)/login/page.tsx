@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getGoogleLoginUrl } from "@/services/auth";
+import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
 import { useAuth } from "@/hooks/use-auth";
 
 function GoogleMark() {
@@ -23,10 +24,27 @@ export default function LoginPage() {
   const { status, user, error, refresh, signOut } = useAuth();
   const [actionError, setActionError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [routingError, setRoutingError] = useState<string | null>(null);
+
+  const routeAuthenticatedUser = useCallback(async () => {
+    setRoutingError(null);
+    try {
+      const current = await fetchCurrentOrganization();
+      router.replace(current.organization && current.membership ? "/dashboard" : "/onboarding");
+    } catch (cause) {
+      if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) {
+        router.replace("/organizations/select");
+      } else if (cause instanceof OrganizationApiError && cause.status === 401) {
+        await refresh();
+      } else {
+        setRoutingError(cause instanceof Error ? cause.message : "Unable to load your organization access.");
+      }
+    }
+  }, [refresh, router]);
 
   useEffect(() => {
-    if (status === "authenticated") router.replace("/onboarding");
-  }, [router, status]);
+    if (status === "authenticated") void Promise.resolve().then(routeAuthenticatedUser);
+  }, [routeAuthenticatedUser, status]);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -54,7 +72,7 @@ export default function LoginPage() {
           <div className="my-14 max-w-md">
             <p className="mb-4 text-xs font-semibold uppercase tracking-[0.24em] text-blue-200">Credentials, clearly managed</p>
             <h1 className="text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">A more confident way to stay credentialed.</h1>
-            <p className="mt-6 max-w-sm text-base leading-7 text-blue-100/85">Sign in to continue to your CREDENZA workspace. Your organization access will be available after onboarding.</p>
+            <p className="mt-6 max-w-sm text-base leading-7 text-blue-100/85">Sign in to continue to your CREDENZA organization workspace.</p>
           </div>
           <p className="text-xs text-blue-200/75">Secure access for professional teams</p>
         </div>
@@ -99,7 +117,8 @@ export default function LoginPage() {
                     <p className="truncate text-sm text-slate-500">{user.email}</p>
                   </div>
                 </div>
-                <p className="mt-5 rounded-lg bg-white px-3 py-2 text-sm leading-5 text-slate-600">Your account is signed in. Taking you to organization onboarding.</p>
+                <p className="mt-5 rounded-lg bg-white px-3 py-2 text-sm leading-5 text-slate-600">Your account is signed in. Checking your organization access…</p>
+                {routingError && <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900"><p>{routingError}</p><button onClick={() => void routeAuthenticatedUser()} className="mt-2 font-semibold underline">Try again</button></div>}
                 {actionError && <p role="alert" className="mt-3 text-sm text-red-700">{actionError}</p>}
                 <button onClick={() => void handleSignOut()} disabled={signingOut} className="mt-5 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-white disabled:cursor-wait disabled:opacity-60">
                   {signingOut ? "Signing out…" : "Sign out"}
