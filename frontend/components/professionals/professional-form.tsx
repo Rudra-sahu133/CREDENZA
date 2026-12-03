@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { Professional, ProfessionalInput } from "@/types/professional";
+import type { Profession } from "@/types/professional";
 
 type Props = {
   professional?: Professional | null;
@@ -21,6 +22,7 @@ export function ProfessionalForm({ professional, submitting, error, onCancel, on
   const [jobTitle, setJobTitle] = useState(professional?.jobTitle ?? "");
   const [department, setDepartment] = useState(professional?.department ?? "");
   const [employeeId, setEmployeeId] = useState(professional?.employeeId ?? "");
+  const [profession, setProfession] = useState<Profession | "">(professional?.profession ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -44,6 +46,7 @@ export function ProfessionalForm({ professional, submitting, error, onCancel, on
       jobTitle: jobTitle.trim(),
       department: department.trim(),
       employeeId: employeeId.trim().toUpperCase(),
+      profession: profession || null,
     });
   }
 
@@ -57,6 +60,7 @@ export function ProfessionalForm({ professional, submitting, error, onCancel, on
         <label className="block text-sm font-medium text-slate-700">Phone number<input type="tel" autoComplete="tel" maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} className={fieldClass} placeholder="Optional" /></label>
         <label className="block text-sm font-medium text-slate-700">Job title<input maxLength={120} value={jobTitle} onChange={(event) => setJobTitle(event.target.value)} className={fieldClass} placeholder="Optional" /></label>
         <label className="block text-sm font-medium text-slate-700">Department<input maxLength={120} value={department} onChange={(event) => setDepartment(event.target.value)} className={fieldClass} placeholder="Optional" /></label>
+        <label className="block text-sm font-medium text-slate-700">Profession<select value={profession} onChange={(event) => setProfession(event.target.value as Profession | "")} className={fieldClass}><option value="">None</option><option value="CPA">CPA</option><option value="ATTORNEY">Attorney</option><option value="OTHER">Other</option></select></label>
         <label className="block text-sm font-medium text-slate-700 sm:col-span-2">Employee ID<input maxLength={80} value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} className={`${fieldClass} uppercase`} placeholder="Optional" /><span className="mt-1 block text-xs font-normal text-slate-500">Employee IDs are unique within your organization.</span></label>
       </div>
       <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">

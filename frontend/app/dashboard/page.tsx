@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
 import type { CurrentOrganization } from "@/types/organization";
@@ -41,7 +42,8 @@ export default function DashboardPage() {
   const loading = auth.status === "loading" || (auth.status === "authenticated" && !current && !error);
 
   return (
-    <main className="min-h-screen bg-[#f4f7fb] px-5 py-10 text-slate-900 sm:px-8">
+    <AppShell organizationName={current?.organization?.name ?? "Your organization"} userName={auth.user?.name ?? "Account"} role={current?.membership?.role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}>
+    <main className="min-h-screen text-slate-900">
       <div className="mx-auto max-w-5xl">
         <header className="flex items-center justify-between rounded-2xl border border-white bg-white px-6 py-4 shadow-sm">
           <Link href="/" className="text-sm font-bold tracking-[0.22em] text-[#173b70]">CREDENZA</Link>
@@ -69,5 +71,6 @@ export default function DashboardPage() {
         )}
       </div>
     </main>
+    </AppShell>
   );
 }

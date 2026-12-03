@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import express from "express";
 import { createApp } from "../app.js";
+import { createApiRateLimiters } from "./api-rate-limit.js";
 
 const config = {
   nodeEnv: "test",
@@ -23,22 +25,49 @@ async function withServer(app, callback) {
   }
 }
 
-test("strict endpoint limiter returns JSON 429 while ordinary API routes and Helmet headers remain available", async () => {
-  const app = createApp({ config, rateLimitOptions: { generalLimit: 3, strictLimit: 1, windowMs: 60_000 } });
+test("OAuth routes allow 60 requests each before 429 while ordinary API routes and Helmet headers remain available", async () => {
+  const app = createApp({ config, rateLimitOptions: { generalLimit: 200, oauthLimit: 60, writeFailureLimit: 2, windowMs: 60_000 } });
   await withServer(app, async (baseUrl) => {
-    const first = await fetch(`${baseUrl}/api/auth/google`);
-    assert.equal(first.status, 503);
+    for (const path of ["/api/auth/google", "/api/auth/google/callback"]) {
+      for (let requestNumber = 0; requestNumber < 60; requestNumber += 1) {
+        const response = await fetch(`${baseUrl}${path}`);
+        assert.equal(response.status, 503, `${path} request ${requestNumber + 1} should be under its limit`);
+        await response.arrayBuffer();
+      }
 
-    const blocked = await fetch(`${baseUrl}/api/auth/google`);
-    assert.equal(blocked.status, 429);
-    assert.deepEqual(await blocked.json(), { error: "Too many requests. Please try again later.", code: "RATE_LIMITED" });
-    assert.equal(blocked.headers.get("ratelimit-limit"), "1");
-    assert.equal(blocked.headers.get("ratelimit-remaining"), "0");
-    assert.equal(blocked.headers.get("x-ratelimit-limit"), null);
+      const blocked = await fetch(`${baseUrl}${path}`);
+      assert.equal(blocked.status, 429);
+      assert.deepEqual(await blocked.json(), { error: "Too many requests. Please try again later.", code: "RATE_LIMITED" });
+      assert.equal(blocked.headers.get("ratelimit-limit"), "60");
+      assert.equal(blocked.headers.get("ratelimit-remaining"), "0");
+      assert.equal(blocked.headers.get("x-ratelimit-limit"), null);
+    }
 
     const health = await fetch(`${baseUrl}/api/health`);
     assert.equal(health.status, 200);
     assert.equal(health.headers.get("x-content-type-options"), "nosniff");
     assert.ok(health.headers.get("x-frame-options"));
+  });
+});
+
+test("invitation acceptance and organization creation count non-2xx responses, not successes", async () => {
+  const app = express();
+  app.use(express.json());
+  const { writeFailures } = createApiRateLimiters({ writeFailureLimit: 2, windowMs: 60_000 });
+  app.post("/api/invitations/accept", writeFailures, (req, res) => res.status(req.body.status).json({ status: req.body.status }));
+  app.post("/api/organizations", writeFailures, (req, res) => res.status(req.body.status).json({ status: req.body.status }));
+
+  await withServer(app, async (baseUrl) => {
+    for (const [path, status] of [["/api/invitations/accept", 200], ["/api/organizations", 201]]) {
+      const response = await fetch(`${baseUrl}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+      assert.equal(response.status, status);
+    }
+    for (const [path, status] of [["/api/invitations/accept", 302], ["/api/organizations", 401]]) {
+      const response = await fetch(`${baseUrl}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+      assert.equal(response.status, status);
+    }
+    const blocked = await fetch(`${baseUrl}/api/organizations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: 401 }) });
+    assert.equal(blocked.status, 429);
+    assert.deepEqual(await blocked.json(), { error: "Too many requests. Please try again later.", code: "RATE_LIMITED" });
   });
 });

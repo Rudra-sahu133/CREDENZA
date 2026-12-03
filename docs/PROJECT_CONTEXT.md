@@ -2,15 +2,15 @@
 
 ## Product overview
 
-CREDENZA is a multi-tenant SaaS application for organizations to manage professionals and their licenses, and later their certificates, courses, compliance activities, notifications, and audit history. The product goal is to provide organization-scoped credential and workforce oversight with clear access boundaries. Professionals Management is implemented in the backend and frontend; License Management is currently backend-only. The wider product roadmap is not yet implemented.
+CREDENZA is a multi-tenant SaaS application for organizations to manage professionals, licenses, certificates, and professional learning. Compliance activities, notifications, and audit history are planned. The product goal is organization-scoped credential and workforce oversight with clear access boundaries. Professionals, Licenses, Certificates, and Courses/Assignments are implemented in the backend and frontend.
 
 ## Current status
 
-**Implemented:** project foundation; Google sign-in and session lifecycle; organization onboarding and context selection; membership and invitation workflows; team management; Professionals backend and frontend; Licenses backend APIs and model.
+**Implemented:** project foundation; Google sign-in and session lifecycle; organization onboarding and context selection; membership and invitation workflows; team management; Professionals backend and frontend, including profession and restore UI; Licenses backend and frontend; Certificates backend and frontend; shared organization-scoped Course catalog and separate Professional CourseAssignment workflow.
 
 **Partially implemented:** authentication and authorization cover the current flows and routes, but do not form a complete cross-product RBAC policy. The dashboard is a protected client-side landing page with organization/role context and a placeholder welcome area. Organization selection resolves absent or ambiguous active context; there is no persistent global organization switcher.
 
-**Planned:** Licenses frontend; license reminders/notifications and audit integration; certificates, courses, compliance, notifications, audit logs, billing, platform Super Admin workflows, and broader user administration. Directories for the latter modules are scaffolding only.
+**Planned:** license/certificate/course reminders and audit integration; compliance, notifications, audit logs, billing, platform Super Admin workflows, and broader user administration. Directories for those modules are scaffolding only.
 
 Manual Professionals browser verification is reported complete by the project owner for this audit. Detailed browser test cases/results are not included in the repository and were not independently repeated during this documentation audit. See `DEVELOPMENT_LOG.md` for automated checks and build limitations.
 
@@ -48,12 +48,19 @@ Membership role values are `ORG_ADMIN`, `OPERATIONS`, and `STAFF`. There is no i
 | Read Professionals in active organization | Yes | Yes | Yes |
 | Create or edit Professionals | Yes | Yes | No |
 | Archive Professionals | Yes | No | No |
+| Restore Professionals | Yes | No | No |
 | List organization members | Yes | Yes | Yes |
 | Invite, resend/revoke invitations | Yes | No | No |
 | Change member role/status | Yes | No | No |
 | Read licenses in active organization | Yes | Yes | Yes |
 | Create, edit, renew licenses | Yes | Yes | No |
 | Archive licenses | Yes | No | No |
+| Read certificates in active organization | Yes | Yes | Yes |
+| Create or edit certificates | Yes | Yes | No |
+| Archive certificates | Yes | No | No |
+| Read courses and course assignments | Yes | Yes | Yes |
+| Create/edit courses and manage assignments | Yes | Yes | No |
+| Archive courses | Yes | No | No |
 
 These permissions are enforced by backend middleware/routes. Frontend action visibility is only a usability aid. Membership role/status administration uses a database-backed organization lease to protect the last active ORG_ADMIN during concurrent changes.
 
@@ -71,11 +78,14 @@ Invitations are created by active ORG_ADMIN members. Tokens are random, stored a
 - **Organization**: `name`, unique normalized `slug`, optional `industry`, immutable `createdBy` User reference, `status` (`PROVISIONING`, `ACTIVE`, `INACTIVE`), internal membership-mutation lock fields, timestamps. Unique indexes exist for `slug` and `createdBy`.
 - **Membership**: immutable User and Organization references, `role`, `status` (`PROVISIONING`, `ACTIVE`, `INACTIVE`), `joinedAt`, timestamps. Unique `{ user, organization }` index and organization/status/role lookup index.
 - **Invitation**: immutable Organization reference, normalized invite email, offered role, `tokenHash` (unique and excluded from normal projection), immutable inviter User reference, status (`PENDING`, `ACCEPTED`, `EXPIRED`, `REVOKED`), expiry/acceptance dates, timestamps. Partial unique `{ organization, email }` index for pending invitations.
-- **Professional**: immutable required Organization reference; required trimmed first/last names; optional normalized email, phone, job title, department, uppercase employee ID; status (`ACTIVE`, `INACTIVE`, default `ACTIVE`); User references `createdBy` and `updatedBy`; timestamps. Indexes `{ organization, status }` and partial unique `{ organization, employeeId }` for string employee IDs. Same employee ID can occur in different organizations.
+- **Professional**: immutable required Organization reference; required trimmed first/last names; optional normalized email, phone, job title, department, uppercase employee ID; optional `profession` (`CPA`, `ATTORNEY`, `OTHER`, default `null`); status (`ACTIVE`, `INACTIVE`, default `ACTIVE`); User references `createdBy` and `updatedBy`; timestamps. Indexes `{ organization, status }` and partial unique `{ organization, employeeId }` for string employee IDs. Same employee ID can occur in different organizations.
 - **License** (`backend/src/modules/licenses/models/license.model.js`): immutable Organization and Professional references; required trimmed `licenseType`, uppercase `licenseNumber`, trimmed `issuingAuthority`, uppercase `jurisdiction`; UTC date-only `issueDate` and `expiryDate` with expiry on/after issue; status (`ACTIVE`, `PENDING_RENEWAL`, `INACTIVE`); up to 100 renewal subdocuments (`previousExpiryDate`, `newExpiryDate`, `renewedAt`, `renewedBy`, optional notes); creator/updater User references; timestamps. Indexes `{ organization, professional }`, `{ organization, status, expiryDate }`, and partial unique `{ organization, jurisdiction, licenseType, licenseNumber }`. Duplicate identifiers are unique within an organization, not across organizations.
+- **Certificate** (`backend/src/modules/certificates/models/certificate.model.js`): immutable Organization and Professional references; required trimmed `certificateName` and `issuingOrganization`; optional trimmed uppercase `certificateNumber`; required UTC date-only `issueDate`; optional UTC date-only `expiryDate`; optional description; status (`ACTIVE`, `INACTIVE`) for soft archive; immutable creator and updater User references; timestamps. Indexes `{ organization, status, expiryDate }`, `{ organization, professional }`, and partial unique `{ organization, professional, certificateNumber }` when a number is present. Duplicate numbers are prevented for the same professional in the same organization; another organization or professional may reuse the number.
+- **Course** (`backend/src/modules/courses/models/course.model.js`): immutable Organization reference; required trimmed `name`; optional normalized uppercase `code`, provider, description, and category; non-negative `creditsAvailable`; optional paired `duration`/`durationUnit` (`HOURS`, `DAYS`, `WEEKS`, `MONTHS`); status (`ACTIVE`, `INACTIVE`); creator/updater User references; timestamps. Indexes support organization/status/name and organization/category; partial unique `{ organization, code }` applies when code is present.
+- **CourseAssignment** (`backend/src/modules/course-assignments/models/course-assignment.model.js`): immutable Organization, Course, and Professional references; status (`NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`); UTC date-only `assignedAt`, optional `startDate` and `completionDate`; non-negative `creditsEarned`; optional notes; internal `isOpen` uniqueness marker and `cancelledAt`; creator/updater User references; timestamps. Indexes support organization/professional/status/date and organization/course/status/date. A partial unique `{ organization, course, professional }` index where `isOpen: true` prevents overlapping nonterminal assignments. Completion and cancellation close an assignment; the record remains as history and a later attempt is allowed.
 - **Session**: managed by `connect-mongo` in `credenza_sessions`; includes authentication and server-side active organization context. This is infrastructure state, not a Mongoose domain model.
 
-Relationships: User-to-Organization is many-to-many through Membership; Organization owns Professionals, Licenses, and Invitations; each License references a Professional in its same organization and actor User records. User is the creator/actor/inviter referenced by those records. Certificates and learning/compliance relationships remain to be designed with their respective modules.
+Relationships: User-to-Organization is many-to-many through Membership; Organization owns Professionals, Licenses, Certificates, Courses, CourseAssignments, and Invitations. Each License/Certificate references a Professional in its same organization. Each CourseAssignment links a Course and Professional within that same Organization. Assignment history is retained after cancellation and completion. Credential/learning records retain creator/updater User references.
 
 Organization onboarding and invitation acceptance do not require MongoDB transactions. They use provisioning states and compensating writes; cleanup failure is surfaced as an operational error and may require repair. Last-admin coordination is an expiring lease on the Organization document, not an in-process lock.
 
@@ -107,22 +117,44 @@ The API has a `/api` prefix and currently no version segment. JSON errors use ce
 | `GET /api/professionals/:professionalId` | Active member reads only within current organization. |
 | `PATCH /api/professionals/:professionalId` | Active ORG_ADMIN/OPERATIONS updates allowlisted profile fields in current organization. |
 | `DELETE /api/professionals/:professionalId` | Active ORG_ADMIN archives (sets INACTIVE); no permanent deletion. |
+| `POST /api/professionals/:professionalId/restore` | Active ORG_ADMIN restores an INACTIVE professional; repeated calls on an ACTIVE record succeed idempotently. Duplicate employee ID returns 409. |
 | `GET /api/licenses` | Active organization member; search, professional filter, status/expiry-state filters, page/limit (default 20, max 100), allowlisted sorting; excludes INACTIVE by default and includes basic same-tenant professional info. |
 | `POST /api/licenses` | Active ORG_ADMIN/OPERATIONS creates a license for an ACTIVE professional in the current organization. |
 | `GET /api/licenses/:licenseId` | Active organization member reads only within current organization. |
 | `PATCH /api/licenses/:licenseId` | Active ORG_ADMIN/OPERATIONS updates allowlisted fields; cannot change organization/professional or archive. |
 | `POST /api/licenses/:licenseId/renew` | Active ORG_ADMIN/OPERATIONS atomically appends renewal history, updates expiry, and sets ACTIVE; stale/concurrent or archived renewal returns 409. |
 | `DELETE /api/licenses/:licenseId` | Active ORG_ADMIN soft archives to INACTIVE; idempotent. |
+| `GET /api/certificates` | Active organization member; search, professional, status, expiry-state filters, pagination (default 20, max 100), allowlisted sorting; ACTIVE by default. |
+| `POST /api/certificates` | Active ORG_ADMIN/OPERATIONS creates a certificate for a Professional in the current organization. |
+| `GET /api/certificates/:certificateId` | Active organization member reads only within current organization. |
+| `PATCH /api/certificates/:certificateId` | Active ORG_ADMIN/OPERATIONS updates allowlisted fields; archived certificates are read-only. |
+| `DELETE /api/certificates/:certificateId` | Active ORG_ADMIN soft archives to INACTIVE; repeated archive is idempotent. |
+| `GET /api/courses` | Active organization member; search, category/status filters, pagination (default 20, max 100), allowlisted sorting; ACTIVE by default. |
+| `POST /api/courses` | Active ORG_ADMIN/OPERATIONS creates a catalog course; tenant and actor are server-derived. |
+| `GET /api/courses/:courseId` | Active organization member reads a tenant-scoped course. |
+| `PATCH /api/courses/:courseId` | Active ORG_ADMIN/OPERATIONS updates allowlisted course fields; archived courses are read-only. Credits cannot be reduced below earned assignment credits. |
+| `DELETE /api/courses/:courseId` | Active ORG_ADMIN soft archives a course; assignment history is retained. |
+| `GET /api/course-assignments` | Active organization member lists assignments; filters by course, professional, and status; page/limit and allowlisted sorting. Default includes non-cancelled history. |
+| `POST /api/course-assignments` | Active ORG_ADMIN/OPERATIONS assigns an active same-organization course to a same-organization professional. |
+| `GET /api/course-assignments/:assignmentId` | Active organization member reads tenant-scoped assignment history. |
+| `PATCH /api/course-assignments/:assignmentId` | Active ORG_ADMIN/OPERATIONS advances allowed progress and records dates/credits; completed/cancelled history is read-only. |
+| `DELETE /api/course-assignments/:assignmentId` | Active ORG_ADMIN/OPERATIONS safely cancels an open assignment without deleting its history; repeated cancellation is idempotent. |
 
-Professionals list sorting is limited to `firstName`, `lastName`, `createdAt`, and `status`. Create/update bodies reject unsupported fields. Employee IDs are trimmed/uppercased, unique per organization when present; duplicate ID is HTTP 409. Other modules and endpoints are not implied by directory scaffolds.
+Professionals list sorting is limited to `firstName`, `lastName`, `createdAt`, and `status`; optional profession filtering accepts `CPA`, `ATTORNEY`, or `OTHER`. Create/update bodies reject unsupported fields and strictly validate the optional profession enum. Employee IDs are trimmed/uppercased, unique per organization when present; duplicate ID is HTTP 409. Archive is idempotent for an already-INACTIVE record in the same organization. Restore is an atomic organization-scoped status transition, ORG_ADMIN-only, and idempotent for already-ACTIVE records. Other modules and endpoints are not implied by directory scaffolds.
+
+Certificate list sorting is limited to `certificateName`, `certificateNumber`, `issueDate`, `expiryDate`, `createdAt`, and `status`. Status defaults to ACTIVE and supports INACTIVE/ALL. Expiry states are computed in UTC at request time: expired before today, due soon from today through 30 days inclusive, valid after that, and no-expiry for certificates without an expiry date. Date range, text, and filters are validated; duplicate certificate numbers return HTTP 409. All reads/writes are scoped to the middleware-resolved organization and creation derives organization/actor server-side.
+
+Course assignment transitions are `NOT_STARTED` to `IN_PROGRESS`, `COMPLETED`, or `CANCELLED`; `IN_PROGRESS` can transition to `COMPLETED` or `CANCELLED`. Completion requires a completion date; date ordering is validated. Completed/cancelled rows are terminal, retained and read-only. Only one NOT_STARTED/IN_PROGRESS assignment can exist for a course/professional pair in an organization. Credits earned cannot exceed the catalog course's available credits; lowering catalog credits below any retained earned amount returns a conflict.
+
+The current backend suite has 151 automated tests and passed with `npm.cmd test -- --test-force-exit` during Courses implementation. Module tests use schema validation, injected/fake models, and HTTP test servers; no live MongoDB was used.
 
 License list sorting is limited to `expiryDate`, `issueDate`, `licenseType`, `createdAt`, and `status`; status filter supports `ACTIVE`, `PENDING_RENEWAL`, `INACTIVE`, and `ALL`. Expiry filters use UTC date-range queries. The service computes `expiryState` (`EXPIRED`, `DUE_SOON`, `VALID`) and integer `daysUntilExpiry` using a shared 30-day utility; no expiry-state flag is stored. Expiry is `DUE_SOON` from today through 30 days inclusive, `EXPIRED` before today, and `VALID` after day 30.
 
 ## Frontend routes, structure, and UI direction
 
-Current implemented routes: `/` placeholder, `/login`, `/onboarding`, `/dashboard`, `/organizations/select`, `/team`, `/invitations/accept`, and `/professionals`. Frontend folders (including `/licenses`) have no License UI yet; certificates, courses, compliance, notifications, audit logs, billing, settings, and Super Admin sections remain structural scaffolds. The dashboard intentionally has no invented business metrics or records.
+Current implemented routes: `/` placeholder, `/login`, `/onboarding`, `/dashboard`, `/organizations/select`, `/team`, `/invitations/accept`, `/professionals`, `/licenses`, `/certificates`, and `/courses`. Compliance, notifications, audit logs, billing, settings, and Super Admin sections remain structural scaffolds. The dashboard intentionally has no invented business metrics or records; no course metrics were added.
 
-The interface uses a restrained enterprise SaaS visual style: dark navy application navigation, light neutral content surfaces, clear typography and spacing, responsive forms/tables/dialogs, and explicit loading/empty/error states. The Professionals UI uses reusable form, details, dialog, and status badge components. It sends credentialed API requests through service modules and uses backend session/membership data.
+The interface uses a restrained enterprise SaaS visual style: dark navy application navigation, light neutral content surfaces, clear typography and spacing, responsive forms/tables/dialogs, and explicit loading/empty/error states. Dashboard, Team, Professionals, Licenses, Certificates, and Courses use the shared `AppShell` with route-aware active navigation, mobile menu, and sign-out controls. Navigation order is Overview, Professionals, Licenses, Certificates, Courses, Team. Credential and learning routes use credentialed service modules, reusable dialogs/forms, role-aware actions, and backend session/membership data. Date-only values are displayed as UTC calendar dates. Expiry summary counts come from API totals, not fixture data.
 
 Actual frontend source layout:
 
@@ -134,10 +166,10 @@ frontend/
     dashboard/ organizations/select/ team/ invitations/accept/
     professionals/    Professionals directory
     [other named areas]/  scaffolds only
-  components/          layout, common dialog, Professionals UI
+  components/          layout, common dialog, Professionals, Licenses, Certificates, and Courses UI
   hooks/               use-auth.ts
-  services/            auth, organizations, team, professionals
-  types/               auth, organization, team, professional
+  services/            auth, organizations, team, professionals, licenses, certificates, courses
+  types/               auth, organization, team, professional, license, certificate, course
   lib/                 shared utilities (currently minimal)
 ```
 
@@ -150,7 +182,10 @@ backend/src/
     auth/ users/ organizations/ memberships/ invitations/ professionals/
       models/ controllers/ routes/ services/ validators/ tests/ as applicable
     licenses/              License backend implemented
-    certificates/ courses/ compliance/ notifications/
+    certificates/          Certificate backend implemented
+    courses/               Course catalog backend implemented
+    course-assignments/    Professional learning assignment backend implemented
+    compliance/ notifications/  scaffolds only
     audit-logs/ platform-admin/  scaffolds only
   middleware/           authentication, origin, organization context, errors
   utils/                app errors and request logger
@@ -166,10 +201,10 @@ Each project has independent `package.json` and lockfile. For exact source files
 - Authentication middleware resolves session user ID to a database User. API responses expose safe projections, not raw User/session documents.
 - Organization context is read from the server session and checked against an active Membership and ACTIVE Organization on each organization-scoped request. Client IDs/roles are not trusted.
 - Configured-Origin checks cover unsafe API methods; credentialed CORS is pinned to the configured frontend origin.
-- Professional validators allowlist fields and query parameters. Every data operation is organization-scoped and all writes derive actor/tenant from middleware. Archive is soft via status.
+- Professional, License, Certificate, Course, and CourseAssignment validators allowlist fields and query parameters. Every data operation is organization-scoped and writes derive actor/tenant from middleware. Course assignments verify same-organization Course and Professional references; their unique partial index protects open assignment duplication. Completed/cancelled assignments are retained. Archive is soft via status; Professional restore is ORG_ADMIN-only and organization-scoped. Certificates can only attach to a Professional found in the active organization.
 - Invitation tokens are hashed at rest and omitted from ordinary API views/logs. Local outbox is development-only; production requires SMTP transport.
 - Central error middleware returns safe error responses; request logging records method, pathname (without query string), status, and duration. Request bodies are not logged.
-- Helmet sets backend security headers before routes. The API uses a 300-request/15-minute per-IP general limiter and a shared strict 20-request/15-minute per-IP limiter on Google OAuth start/callback, invitation acceptance, and organization creation. Both use standard `RateLimit-*` headers, disable legacy `X-RateLimit-*` headers, and return the standard JSON error shape on 429. The current express-rate-limit store is in-memory and per application instance; limits are not shared between backend instances and reset on process restart.
+- Helmet sets backend security headers before routes. The API uses a 300-request/15-minute per-IP general limiter; Google OAuth start and callback each allow 60 requests per 15 minutes per IP. Invitation acceptance and organization creation share a 20-request/15-minute per-IP limiter with `skipSuccessfulRequests` and a 2xx-only success predicate, so only 2xx responses are skipped and all non-2xx responses count. These limiters use standard `RateLimit-*` headers, disable legacy `X-RateLimit-*` headers, and return the standard JSON error shape on 429. The current express-rate-limit store is in-memory and per application instance; limits are not shared between backend instances and reset on process restart.
 - Next.js adds `nosniff`, frame denial, strict-origin referrer policy, and restrictive Permissions-Policy headers for all routes. Its CSP is `Content-Security-Policy-Report-Only`; it is not enforced.
 - Secrets belong in ignored environment files or deployment secret stores, never source control. Do not expose `.env` or `.local-mail` content.
 
@@ -197,12 +232,10 @@ The health endpoint is `GET http://localhost:5000/api/health`. It confirms the H
 
 ## Roadmap
 
-1. Implement the Licenses frontend and verify it against the backend.
-2. Validate real MongoDB persistence/index behavior and production authentication setup; retain an auditable record of the project-owner's completed Professionals browser checks.
-3. Specify and implement Certificates, including verification requirements.
-4. Add Courses and professional learning records.
-5. Add Compliance workflows, notifications/reminders, and audit logging.
-6. Define complete cross-module authorization and platform administration before building Super Admin controls.
-7. Add billing only after subscription and entitlement requirements are established.
+1. Manually verify License, Certificate, Course, and assignment workflows and role-aware UI against a configured backend.
+2. Validate real MongoDB persistence/index behavior, especially partial uniqueness for open assignments, and production authentication setup; retain an auditable record of the project-owner's completed Professionals browser checks.
+3. Add Compliance workflows; separately design license/certificate/course reminders, notifications, and audit logging.
+4. Define complete cross-module authorization and platform administration before building Super Admin controls.
+5. Add billing only after subscription and entitlement requirements are established.
 
 Architectural decisions: separate frontend/backend deployable projects; backend modular monolith; MongoDB/Mongoose; organization membership as tenant authorization boundary; server-side session active organization context; soft archive for Professionals; and compensating writes/database-backed lease instead of requiring MongoDB transactions. Do not introduce microservices or broaden the current phase without explicit product requirements.

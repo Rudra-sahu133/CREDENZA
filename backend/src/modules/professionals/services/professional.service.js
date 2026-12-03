@@ -14,6 +14,7 @@ function professionalView(professional) {
     phone: professional.phone ?? null,
     jobTitle: professional.jobTitle ?? null,
     department: professional.department ?? null,
+    profession: professional.profession ?? null,
     employeeId: professional.employeeId ?? null,
     status: professional.status,
     createdAt: professional.createdAt,
@@ -31,9 +32,10 @@ function mapDuplicateEmployeeId(error) {
   return null;
 }
 
-function makeFilter(organizationId, { q, status }) {
+function makeFilter(organizationId, { q, status, profession }) {
   const filter = { organization: organizationId };
   if (status !== "ALL") filter.status = status;
+  if (profession) filter.profession = profession;
   if (q) {
     const expression = new RegExp(escapeRegex(q), "iu");
     filter.$or = ["firstName", "lastName", "email", "phone", "jobTitle", "department", "employeeId"]
@@ -98,13 +100,31 @@ export function createProfessionalService({ professionalModel }) {
     },
 
     async archive({ organizationId, actorId, professionalId }) {
-      const professional = await professionalModel.findOneAndUpdate(
+      const updated = await professionalModel.findOneAndUpdate(
         { _id: professionalId, organization: organizationId, status: "ACTIVE" },
         { $set: { status: "INACTIVE", updatedBy: actorId } },
         { new: true, runValidators: true },
       );
+      const professional = updated ?? await professionalModel.findOne({ _id: professionalId, organization: organizationId });
       if (!professional) throw new AppError(404, "Professional not found.", "PROFESSIONAL_NOT_FOUND");
+      if (professional.status !== "INACTIVE") throw new AppError(404, "Professional not found.", "PROFESSIONAL_NOT_FOUND");
       return { professional: professionalView(professional) };
+    },
+
+    async restore({ organizationId, actorId, professionalId }) {
+      try {
+        const updated = await professionalModel.findOneAndUpdate(
+          { _id: professionalId, organization: organizationId, status: "INACTIVE" },
+          { $set: { status: "ACTIVE", updatedBy: actorId } },
+          { new: true, runValidators: true },
+        );
+        const professional = updated ?? await professionalModel.findOne({ _id: professionalId, organization: organizationId });
+        if (!professional) throw new AppError(404, "Professional not found.", "PROFESSIONAL_NOT_FOUND");
+        if (professional.status !== "ACTIVE") throw new AppError(404, "Professional not found.", "PROFESSIONAL_NOT_FOUND");
+        return { professional: professionalView(professional) };
+      } catch (error) {
+        throw mapDuplicateEmployeeId(error) ?? error;
+      }
     },
   };
 }

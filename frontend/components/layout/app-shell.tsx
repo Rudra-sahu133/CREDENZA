@@ -5,9 +5,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const navigation = [
-  { href: "/dashboard", label: "Overview", icon: "◫" },
-  { href: "/professionals", label: "Professionals", icon: "♙" },
-  { href: "/team", label: "Team", icon: "♧" },
+  { href: "/dashboard", label: "Overview", icon: "\u25eb" },
+  { href: "/professionals", label: "Professionals", icon: "\u2659" },
+  { href: "/licenses", label: "Licenses", icon: "\u25a4" },
+  { href: "/certificates", label: "Certificates", icon: "\u25a7" },
+  { href: "/courses", label: "Courses", icon: "\u25b6" },
+  { href: "/team", label: "Team", icon: "\u2667" },
 ];
 
 type Props = {

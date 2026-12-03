@@ -61,6 +61,18 @@ test("email, phone, jobTitle, department, and employeeId are optional", async ()
   assert.equal(professional.employeeId, null);
 });
 
+test("profession defaults to null and accepts only the supported enum values", async () => {
+  const professional = validProfessional();
+  await professional.validate();
+  assert.equal(professional.profession, null);
+  for (const profession of ["CPA", "ATTORNEY", "OTHER"]) {
+    const record = validProfessional({ profession });
+    await record.validate();
+    assert.equal(record.profession, profession);
+  }
+  await assert.rejects(validProfessional({ profession: "DOCTOR" }).validate(), (error) => Boolean(error.errors.profession));
+});
+
 test("Professional defaults status to ACTIVE and accepts INACTIVE only", async () => {
   const professional = validProfessional();
   await professional.validate();

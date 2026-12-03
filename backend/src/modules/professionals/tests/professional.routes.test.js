@@ -112,6 +112,29 @@ test("role matrix allows read for all, create/edit for admin and operations, arc
   });
 });
 
+test("restore is ORG_ADMIN only and returns the restored record", async () => {
+  for (const role of ["OPERATIONS", "STAFF"]) {
+    const app = createTestApp({ role, professionalModel: { async findOneAndUpdate() { throw new Error("must not restore"); } } });
+    await withServer(app, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/professionals/${PROFESSIONAL_ID}/restore`, { method: "POST", headers: { Origin: FRONTEND_ORIGIN } });
+      assert.equal(response.status, 403, `${role} cannot restore`);
+      assert.equal((await response.json()).code, "ORG_ADMIN_REQUIRED");
+    });
+  }
+
+  const app = createTestApp({ professionalModel: {
+    async findOneAndUpdate(filter, update) {
+      assert.deepEqual(filter, { _id: PROFESSIONAL_ID, organization: ORG_ID, status: "INACTIVE" });
+      return { _id: PROFESSIONAL_ID, firstName: "Ada", lastName: "Lovelace", profession: "CPA", status: "ACTIVE", ...update.$set };
+    },
+  } });
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/professionals/${PROFESSIONAL_ID}/restore`, { method: "POST", headers: { Origin: FRONTEND_ORIGIN } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).professional.status, "ACTIVE");
+  });
+});
+
 test("API rejects malformed IDs and unsupported query/body fields", async () => {
   const app = createTestApp({ professionalModel: listModel() });
   await withServer(app, async (baseUrl) => {
@@ -146,5 +169,18 @@ test("cross-organization record IDs return the same not-found response through A
     assert.equal(patch.status, 404);
     const archive = await fetch(`${baseUrl}/api/professionals/${PROFESSIONAL_ID}`, { method: "DELETE", headers: { Origin: FRONTEND_ORIGIN } });
     assert.equal(archive.status, 404);
+    const restore = await fetch(`${baseUrl}/api/professionals/${PROFESSIONAL_ID}/restore`, { method: "POST", headers: { Origin: FRONTEND_ORIGIN } });
+    assert.equal(restore.status, 404);
+  });
+});
+
+test("restore duplicate employee ID is returned as HTTP 409", async () => {
+  const app = createTestApp({ professionalModel: {
+    async findOneAndUpdate() { throw Object.assign(new Error("duplicate key"), { code: 11000, keyPattern: { organization: 1, employeeId: 1 } }); },
+  } });
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/professionals/${PROFESSIONAL_ID}/restore`, { method: "POST", headers: { Origin: FRONTEND_ORIGIN } });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "EMPLOYEE_ID_TAKEN");
   });
 });

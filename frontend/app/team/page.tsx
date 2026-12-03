@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { AppShell } from "@/components/layout/app-shell";
 import { fetchCurrentOrganization } from "@/services/organizations";
 import { createInvitation, listInvitations, listMembers, resendInvitation, revokeInvitation, updateMemberRole, updateMemberStatus } from "@/services/team";
 import type { OrganizationInvitation, OrganizationRole, TeamMember } from "@/types/team";
@@ -83,11 +84,11 @@ export default function TeamPage() {
   if (auth.status !== "authenticated") return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] p-6"><Link className="rounded-xl bg-[#173b70] px-5 py-3 text-white" href="/login">Sign in to manage your team</Link></main>;
 
   return (
-    <main className="min-h-screen bg-[#f4f7fb] px-5 py-10 text-slate-900 sm:px-8">
+    <AppShell organizationName={organizationName || "Your organization"} userName={auth.user?.name ?? "Account"} role={currentRole ?? "Member"} onSignOut={auth.signOut}>
+    <main className="mx-auto max-w-6xl text-slate-900">
       <div className="mx-auto max-w-6xl">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div><Link href="/" className="text-xs font-semibold tracking-[0.22em] text-blue-800">CREDENZA</Link><h1 className="mt-2 text-3xl font-semibold">Team management</h1><p className="mt-1 text-sm text-slate-500">{organizationName || "Your organization"}</p></div>
-          <button onClick={() => void auth.signOut()} className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Sign out</button>
+          <div><h1 className="text-3xl font-semibold">Team management</h1><p className="mt-1 text-sm text-slate-500">{organizationName || "Your organization"}</p></div>
         </header>
 
         {error && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
@@ -127,5 +128,6 @@ export default function TeamPage() {
         )}
       </div>
     </main>
+    </AppShell>
   );
 }

@@ -20,6 +20,13 @@ function requireProfessionalArchive(req, _res, next) {
   return next();
 }
 
+function requireProfessionalAdmin(req, _res, next) {
+  if (req.organizationMembership?.role !== "ORG_ADMIN") {
+    return next(new AppError(403, "Organization Admin access is required to restore professionals.", "ORG_ADMIN_REQUIRED"));
+  }
+  return next();
+}
+
 export function createProfessionalRouter({ config, userModel, organizationModel, membershipModel, professionalModel }) {
   const router = Router();
   const controller = createProfessionalController(createProfessionalService({ professionalModel }));
@@ -34,5 +41,6 @@ export function createProfessionalRouter({ config, userModel, organizationModel,
   router.get("/:professionalId", controller.get);
   router.patch("/:professionalId", requireProfessionalWrite, controller.update);
   router.delete("/:professionalId", requireProfessionalArchive, controller.archive);
+  router.post("/:professionalId/restore", requireProfessionalAdmin, controller.restore);
   return router;
 }

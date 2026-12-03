@@ -4,8 +4,8 @@ import { createProfessionalService } from "../services/professional.service.js";
 
 function createHarness(overrides = {}) {
   const records = [
-    { _id: "active-1", organization: "org-1", firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", employeeId: "EMP-1", status: "ACTIVE", createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-01") },
-    { _id: "inactive-1", organization: "org-1", firstName: "Grace", lastName: "Hopper", employeeId: "EMP-2", status: "INACTIVE", createdAt: new Date("2026-01-02"), updatedAt: new Date("2026-01-02") },
+    { _id: "active-1", organization: "org-1", firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", employeeId: "EMP-1", profession: "CPA", status: "ACTIVE", createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-01") },
+    { _id: "inactive-1", organization: "org-1", firstName: "Grace", lastName: "Hopper", employeeId: "EMP-2", profession: "ATTORNEY", status: "INACTIVE", createdAt: new Date("2026-01-02"), updatedAt: new Date("2026-01-02") },
     { _id: "foreign-1", organization: "org-2", firstName: "Other", lastName: "Tenant", status: "ACTIVE", createdAt: new Date("2026-01-03"), updatedAt: new Date("2026-01-03") },
   ];
   const captured = { filters: [], updates: [] };
@@ -74,6 +74,14 @@ test("list supports explicit archived/all filters and escapes search input", asy
   assert.equal(Object.hasOwn(captured.filters[1], "status"), false);
 });
 
+test("profession filter is organization scoped and profession is included in the view", async () => {
+  const { service, captured } = createHarness();
+  const result = await service.list({ organizationId: "org-1", query: { q: null, status: "ALL", profession: "CPA", page: 1, limit: 20, sortBy: "createdAt", sortOrder: "desc" } });
+  assert.deepEqual(result.professionals.map((entry) => entry.profession), ["CPA"]);
+  assert.equal(captured.filters[0].organization, "org-1");
+  assert.equal(captured.filters[0].profession, "CPA");
+});
+
 test("get, update, archive and list cannot access another organization's professional", async () => {
   const { service, captured } = createHarness();
   await assert.rejects(service.get({ organizationId: "org-1", professionalId: "foreign-1" }), { status: 404, code: "PROFESSIONAL_NOT_FOUND" });
@@ -113,11 +121,28 @@ test("update writes only organization-scoped allowed fields and updates actor", 
   assert.equal(captured.options.runValidators, true);
 });
 
-test("archive sets inactive status without deleting and can only archive active organization records", async () => {
+test("archive is idempotent, retains the record, and scopes active/inactive reads to the organization", async () => {
   const { service, records, captured } = createHarness();
   const archived = await service.archive({ organizationId: "org-1", actorId: "admin-1", professionalId: "active-1" });
   assert.equal(archived.professional.status, "INACTIVE");
   assert.deepEqual(captured.updateFilter, { _id: "active-1", organization: "org-1", status: "ACTIVE" });
   assert.ok(records.some((record) => record._id === "active-1"));
-  await assert.rejects(service.archive({ organizationId: "org-1", actorId: "admin-1", professionalId: "inactive-1" }), { status: 404 });
+  assert.equal((await service.archive({ organizationId: "org-1", actorId: "admin-1", professionalId: "inactive-1" })).professional.status, "INACTIVE");
+  await assert.rejects(service.archive({ organizationId: "org-1", actorId: "admin-1", professionalId: "foreign-1" }), { status: 404 });
+});
+
+test("restore is idempotent, tenant scoped, and maps employee ID conflicts", async () => {
+  const { service, records, captured } = createHarness();
+  const restored = await service.restore({ organizationId: "org-1", actorId: "admin-1", professionalId: "inactive-1" });
+  assert.equal(restored.professional.status, "ACTIVE");
+  assert.deepEqual(captured.updateFilter, { _id: "inactive-1", organization: "org-1", status: "INACTIVE" });
+  assert.equal(captured.update.$set.updatedBy, "admin-1");
+  assert.equal((await service.restore({ organizationId: "org-1", actorId: "admin-1", professionalId: "inactive-1" })).professional.status, "ACTIVE");
+  await assert.rejects(service.restore({ organizationId: "org-1", actorId: "admin-1", professionalId: "foreign-1" }), { status: 404 });
+  await assert.rejects(service.restore({ organizationId: "org-1", actorId: "admin-1", professionalId: "missing-1" }), { status: 404 });
+
+  const duplicate = Object.assign(new Error("duplicate key"), { code: 11000, keyPattern: { organization: 1, employeeId: 1 } });
+  const duplicateHarness = createHarness({ async findOneAndUpdate() { throw duplicate; } });
+  await assert.rejects(duplicateHarness.service.restore({ organizationId: "org-1", actorId: "admin-1", professionalId: "inactive-1" }), { status: 409, code: "EMPLOYEE_ID_TAKEN" });
+  assert.ok(records.some((record) => record._id === "inactive-1"));
 });

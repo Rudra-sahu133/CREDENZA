@@ -1,0 +1,13 @@
+export type CourseStatus = "ACTIVE" | "INACTIVE";
+export type CourseDurationUnit = "HOURS" | "DAYS" | "WEEKS" | "MONTHS";
+export type CourseSortField = "name" | "code" | "category" | "creditsAvailable" | "createdAt" | "status";
+export type Course = { id: string; name: string; code: string | null; provider: string | null; description: string | null; category: string | null; creditsAvailable: number; duration: number | null; durationUnit: CourseDurationUnit | null; status: CourseStatus; createdAt: string; updatedAt: string };
+export type CourseInput = { name: string; code?: string; provider?: string; description?: string; category?: string; creditsAvailable: number; duration?: number | null; durationUnit?: CourseDurationUnit | null };
+export type CourseListResponse = { courses: Course[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+export type CourseAssignmentStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+export type AssignmentStatusFilter = CourseAssignmentStatus | "OPEN" | "ALL";
+export type AssignmentSortField = "assignedAt" | "startDate" | "completionDate" | "status" | "createdAt";
+export type CourseAssignment = { id: string; course: { id: string; name: string; code: string | null; creditsAvailable: number } | null; professional: { id: string; firstName: string; lastName: string; employeeId: string | null } | null; status: CourseAssignmentStatus; assignedAt: string; startDate: string | null; completionDate: string | null; creditsEarned: number; notes: string | null; cancelledAt: string | null; createdAt: string; updatedAt: string };
+export type CourseAssignmentInput = { courseId?: string; professionalId?: string; status?: CourseAssignmentStatus; assignedAt?: string; startDate?: string; completionDate?: string; creditsEarned?: number; notes?: string };
+export type CourseAssignmentListResponse = { assignments: CourseAssignment[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+export type CourseProfessionalOption = { id: string; firstName: string; lastName: string; employeeId: string | null };

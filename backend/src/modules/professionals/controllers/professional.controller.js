@@ -59,5 +59,16 @@ export function createProfessionalController(service) {
         return res.status(200).json(result);
       } catch (error) { return next(error); }
     },
+
+    async restore(req, res, next) {
+      try {
+        const result = await service.restore({
+          organizationId: String(req.organization._id ?? req.organization.id),
+          actorId: userId(req),
+          professionalId: validateProfessionalId(req.params.professionalId),
+        });
+        return res.status(200).json(result);
+      } catch (error) { return next(error); }
+    },
   };
 }

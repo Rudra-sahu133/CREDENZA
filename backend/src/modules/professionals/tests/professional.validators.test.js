@@ -9,13 +9,26 @@ import {
 
 test("create validator requires names and normalizes permitted fields", () => {
   assert.deepEqual(validateCreateProfessionalBody({
-    firstName: " Ada ", lastName: " LOVELACE ", email: " ADA@EXAMPLE.COM ", employeeId: " emp-4 ",
+    firstName: " Ada ", lastName: " LOVELACE ", email: " ADA@EXAMPLE.COM ", employeeId: " emp-4 ", profession: "CPA",
   }), {
     firstName: "Ada", lastName: "LOVELACE", email: "ada@example.com", phone: null,
-    jobTitle: null, department: null, employeeId: "EMP-4",
+    jobTitle: null, department: null, employeeId: "EMP-4", profession: "CPA",
   });
   assert.throws(() => validateCreateProfessionalBody({ firstName: "Ada" }), { status: 400 });
   assert.throws(() => validateCreateProfessionalBody({ firstName: " ", lastName: "Lovelace" }), { status: 400 });
+});
+
+test("profession create/update values and list filter are strictly validated", () => {
+  assert.equal(validateCreateProfessionalBody({ firstName: "Ada", lastName: "Lovelace" }).profession, null);
+  assert.equal(validateUpdateProfessionalBody({ profession: "ATTORNEY" }).profession, "ATTORNEY");
+  assert.equal(validateUpdateProfessionalBody({ profession: null }).profession, null);
+  for (const value of ["cpa", "DOCTOR", 4, " CPA "]) {
+    assert.throws(() => validateCreateProfessionalBody({ firstName: "Ada", lastName: "Lovelace", profession: value }), { status: 400 });
+    assert.throws(() => validateUpdateProfessionalBody({ profession: value }), { status: 400 });
+  }
+  assert.equal(validateProfessionalListQuery({ profession: "OTHER" }).profession, "OTHER");
+  assert.equal(validateProfessionalListQuery({}).profession, null);
+  assert.throws(() => validateProfessionalListQuery({ profession: "DOCTOR" }), { status: 400 });
 });
 
 test("create and update reject untrusted and unsupported fields", () => {
@@ -36,10 +49,10 @@ test("input validates text types, lengths, control characters, and email syntax"
 
 test("list query defaults and validates filters, pagination and sort allowlist", () => {
   assert.deepEqual(validateProfessionalListQuery({}), {
-    q: null, status: "ACTIVE", page: 1, limit: 20, sortBy: "createdAt", sortOrder: "desc",
+    q: null, status: "ACTIVE", profession: null, page: 1, limit: 20, sortBy: "createdAt", sortOrder: "desc",
   });
   assert.deepEqual(validateProfessionalListQuery({ q: " Ada ", status: "inactive", page: "2", limit: "100", sortBy: "lastName", sortOrder: "ASC" }), {
-    q: "Ada", status: "INACTIVE", page: 2, limit: 100, sortBy: "lastName", sortOrder: "asc",
+    q: "Ada", status: "INACTIVE", profession: null, page: 2, limit: 100, sortBy: "lastName", sortOrder: "asc",
   });
   assert.equal(validateProfessionalListQuery({ status: "all" }).status, "ALL");
   for (const query of [

@@ -39,6 +39,11 @@ const professionalSchema = new mongoose.Schema({
     trim: true,
     default: null,
   },
+  profession: {
+    type: String,
+    enum: ["CPA", "ATTORNEY", "OTHER"],
+    default: null,
+  },
   employeeId: {
     type: String,
     trim: true,

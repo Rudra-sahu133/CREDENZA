@@ -1,6 +1,7 @@
 export type ProfessionalRole = "ORG_ADMIN" | "OPERATIONS" | "STAFF";
 export type ProfessionalStatus = "ACTIVE" | "INACTIVE";
 export type ProfessionalStatusFilter = ProfessionalStatus | "ALL";
+export type Profession = "CPA" | "ATTORNEY" | "OTHER";
 export type ProfessionalSortField = "firstName" | "lastName" | "createdAt" | "status";
 
 export type Professional = {
@@ -11,6 +12,7 @@ export type Professional = {
   phone: string | null;
   jobTitle: string | null;
   department: string | null;
+  profession: Profession | null;
   employeeId: string | null;
   status: ProfessionalStatus;
   createdAt: string;
@@ -25,6 +27,7 @@ export type ProfessionalInput = {
   jobTitle?: string;
   department?: string;
   employeeId?: string;
+  profession?: Profession | null;
 };
 
 export type ProfessionalListResponse = {

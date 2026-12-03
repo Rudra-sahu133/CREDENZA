@@ -1,6 +1,7 @@
 import { AppError } from "../../../utils/app-error.js";
 
-const CREATE_FIELDS = new Set(["firstName", "lastName", "email", "phone", "jobTitle", "department", "employeeId"]);
+const PROFESSIONS = new Set(["CPA", "ATTORNEY", "OTHER"]);
+const CREATE_FIELDS = new Set(["firstName", "lastName", "email", "phone", "jobTitle", "department", "employeeId", "profession"]);
 const UPDATE_FIELDS = CREATE_FIELDS;
 const SORT_FIELDS = new Set(["firstName", "lastName", "createdAt", "status"]);
 const STATUSES = new Set(["ACTIVE", "INACTIVE", "ALL"]);
@@ -34,6 +35,13 @@ function validateProfessionalFields(body, allowed, partial) {
   const result = {};
   for (const field of allowed) {
     if (partial && !Object.hasOwn(body, field)) continue;
+    if (field === "profession") {
+      const value = body[field];
+      if (value === undefined || value === null || value === "") result[field] = null;
+      else if (typeof value !== "string" || !PROFESSIONS.has(value)) throw new AppError(400, "Profession must be CPA, ATTORNEY, or OTHER.");
+      else result[field] = value;
+      continue;
+    }
     result[field] = normalizeText(body[field], field, {
       required: ["firstName", "lastName"].includes(field) && (!partial || Object.hasOwn(body, field)),
       max: limits[field],
@@ -69,13 +77,15 @@ function positiveInteger(value, field, fallback, max = Number.MAX_SAFE_INTEGER) 
 }
 
 export function validateProfessionalListQuery(query = {}) {
-  const allowed = new Set(["q", "status", "page", "limit", "sortBy", "sortOrder"]);
+  const allowed = new Set(["q", "status", "profession", "page", "limit", "sortBy", "sortOrder"]);
   if (!query || typeof query !== "object" || Array.isArray(query) || Object.keys(query).some((key) => !allowed.has(key))) {
     throw new AppError(400, "The list query contains unsupported fields.");
   }
 
   const status = query.status === undefined ? "ACTIVE" : typeof query.status === "string" ? query.status.toUpperCase() : "";
   if (!STATUSES.has(status)) throw new AppError(400, "Status must be ACTIVE, INACTIVE, or ALL.");
+  const profession = query.profession === undefined ? null : typeof query.profession === "string" ? query.profession : "";
+  if (profession !== null && !PROFESSIONS.has(profession)) throw new AppError(400, "Profession must be CPA, ATTORNEY, or OTHER.");
   const sortBy = query.sortBy ?? "createdAt";
   if (typeof sortBy !== "string" || !SORT_FIELDS.has(sortBy)) throw new AppError(400, "The requested sort field is not supported.");
   const sortOrder = query.sortOrder === undefined ? "desc" : typeof query.sortOrder === "string" ? query.sortOrder.toLowerCase() : "";
@@ -85,6 +95,7 @@ export function validateProfessionalListQuery(query = {}) {
   return {
     q,
     status,
+    profession,
     page: positiveInteger(query.page, "Page", 1),
     limit: positiveInteger(query.limit, "Limit", 20, 100),
     sortBy,

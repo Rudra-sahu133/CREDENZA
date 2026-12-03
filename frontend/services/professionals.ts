@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from "@/services/auth";
-import type { Professional, ProfessionalInput, ProfessionalListResponse, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
+import type { Profession, Professional, ProfessionalInput, ProfessionalListResponse, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
 
 export class ProfessionalApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -29,6 +29,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export function listProfessionals(input: {
   q: string;
   status: ProfessionalStatusFilter;
+  profession?: Profession;
   page: number;
   limit?: number;
   sortBy: ProfessionalSortField;
@@ -42,6 +43,7 @@ export function listProfessionals(input: {
     sortOrder: input.sortOrder,
   });
   if (input.q.trim()) query.set("q", input.q.trim());
+  if (input.profession) query.set("profession", input.profession);
   return request(`?${query.toString()}`, { signal });
 }
 
@@ -59,4 +61,8 @@ export function updateProfessional(id: string, input: ProfessionalInput): Promis
 
 export function archiveProfessional(id: string): Promise<{ professional: Professional }> {
   return request(`/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function restoreProfessional(id: string): Promise<{ professional: Professional }> {
+  return request(`/${encodeURIComponent(id)}/restore`, { method: "POST" });
 }

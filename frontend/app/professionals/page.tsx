@@ -9,9 +9,9 @@ import { ProfessionalForm } from "@/components/professionals/professional-form";
 import { ProfessionalStatusBadge } from "@/components/professionals/professional-status-badge";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
-import { archiveProfessional, createProfessional, getProfessional, listProfessionals, ProfessionalApiError, updateProfessional } from "@/services/professionals";
+import { archiveProfessional, createProfessional, getProfessional, listProfessionals, ProfessionalApiError, restoreProfessional, updateProfessional } from "@/services/professionals";
 import type { OrganizationRole } from "@/types/team";
-import type { Professional, ProfessionalInput, ProfessionalRole, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
+import type { Profession, Professional, ProfessionalInput, ProfessionalRole, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
 
 const PAGE_SIZE = 20;
 type DialogState =
@@ -19,6 +19,7 @@ type DialogState =
   | { kind: "edit"; professional: Professional }
   | { kind: "details"; professionalId: string }
   | { kind: "archive"; professional: Professional }
+  | { kind: "restore"; professional: Professional }
   | null;
 
 function displayApiError(cause: unknown, fallback: string): string {
@@ -44,6 +45,7 @@ export default function ProfessionalsPage() {
   const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<ProfessionalStatusFilter>("ACTIVE");
+  const [profession, setProfession] = useState<Profession | "">("");
   const [sortBy, setSortBy] = useState<ProfessionalSortField>("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [searchInput, setSearchInput] = useState("");
@@ -112,7 +114,7 @@ export default function ProfessionalsPage() {
       setListLoading(true);
       setListError(null);
       try {
-        const result = await listProfessionals({ q: search, status, page, limit: PAGE_SIZE, sortBy, sortOrder }, abortController.signal);
+        const result = await listProfessionals({ q: search, status, profession: profession || undefined, page, limit: PAGE_SIZE, sortBy, sortOrder }, abortController.signal);
         if (!active) return;
         if (result.pagination.totalPages > 0 && page > result.pagination.totalPages) {
           setPage(result.pagination.totalPages);
@@ -132,7 +134,7 @@ export default function ProfessionalsPage() {
       }
     });
     return () => { active = false; abortController.abort(); };
-  }, [contextLoading, handleSessionOrAccessError, page, refreshKey, role, search, sortBy, sortOrder, status]);
+  }, [contextLoading, handleSessionOrAccessError, page, profession, refreshKey, role, search, sortBy, sortOrder, status]);
 
   function closeDialog() {
     detailRequest.current += 1;
@@ -189,6 +191,19 @@ export default function ProfessionalsPage() {
     } finally { setDialogSubmitting(false); }
   }
 
+  async function confirmRestore(professional: Professional) {
+    setDialogSubmitting(true);
+    setDialogError(null);
+    try {
+      await restoreProfessional(professional.id);
+      closeDialog();
+      setNotice(`${professional.firstName} ${professional.lastName} was restored.`);
+      setRefreshKey((value) => value + 1);
+    } catch (cause) {
+      if (!handleSessionOrAccessError(cause)) setDialogError(displayApiError(cause, "Unable to restore professional."));
+    } finally { setDialogSubmitting(false); }
+  }
+
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPage(1);
@@ -223,9 +238,10 @@ export default function ProfessionalsPage() {
             {listLoading && <span role="status" className="inline-flex items-center gap-2 text-xs font-medium text-slate-500"><span className="h-2 w-2 animate-pulse rounded-full bg-blue-600" />Updating list</span>}
           </div>
 
-          <form onSubmit={submitSearch} className="grid gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:p-5 md:grid-cols-[minmax(15rem,1fr)_11rem_10rem_9rem_auto]">
+          <form onSubmit={submitSearch} className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 sm:p-5">
             <label className="relative block"><span className="sr-only">Search professionals</span><span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">⌕</span><input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search name, email, employee ID" className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100" /></label>
             <label><span className="sr-only">Filter by status</span><select value={status} onChange={(event) => { setPage(1); setStatus(event.target.value as ProfessionalStatusFilter); }} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="ACTIVE">Active</option><option value="INACTIVE">Archived</option><option value="ALL">All statuses</option></select></label>
+            <label><span className="sr-only">Filter by profession</span><select value={profession} onChange={(event) => { setPage(1); setProfession(event.target.value as Profession | ""); }} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">All professions</option><option value="CPA">CPA</option><option value="ATTORNEY">Attorney</option><option value="OTHER">Other</option></select></label>
             <label><span className="sr-only">Sort professionals by</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value as ProfessionalSortField)} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="createdAt">Date added</option><option value="firstName">First name</option><option value="lastName">Last name</option><option value="status">Status</option></select></label>
             <label><span className="sr-only">Sort direction</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as "asc" | "desc")} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></label>
             <button type="submit" className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">Search</button>
@@ -236,24 +252,24 @@ export default function ProfessionalsPage() {
           ) : !listLoading && listError && professionals.length === 0 ? (
             <div className="px-5 py-14 text-center sm:px-6"><h3 className="text-sm font-semibold text-slate-900">Professionals could not be loaded</h3><p className="mt-2 text-sm text-slate-500">Use the retry action above to request the directory again.</p></div>
           ) : !listLoading && professionals.length === 0 ? (
-            <div className="px-5 py-16 text-center sm:px-6"><div aria-hidden="true" className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-blue-50 text-xl text-blue-800">♙</div><h3 className="mt-4 text-base font-semibold text-slate-900">{search || status !== "ACTIVE" ? "No matching professionals" : "No professionals yet"}</h3><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{search || status !== "ACTIVE" ? "Try another name, email, employee ID, or status filter." : "Add the first professional to begin building your organization directory."}</p>{canWrite && !search && status === "ACTIVE" && <button type="button" onClick={() => setDialog({ kind: "create" })} className="mt-5 rounded-xl bg-[#173b70] px-4 py-2.5 text-sm font-semibold text-white">Add professional</button>}</div>
+            <div className="px-5 py-16 text-center sm:px-6"><div aria-hidden="true" className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-blue-50 text-xl text-blue-800">♙</div><h3 className="mt-4 text-base font-semibold text-slate-900">{search || status !== "ACTIVE" || profession ? "No matching professionals" : "No professionals yet"}</h3><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{search || status !== "ACTIVE" || profession ? "Try another name, email, employee ID, or status filter." : "Add the first professional to begin building your organization directory."}</p>{canWrite && !search && status === "ACTIVE" && <button type="button" onClick={() => setDialog({ kind: "create" })} className="mt-5 rounded-xl bg-[#173b70] px-4 py-2.5 text-sm font-semibold text-white">Add professional</button>}</div>
           ) : (
             <>
               <div className="space-y-3 p-4 md:hidden">
                 {professionals.map((professional) => <article key={professional.id} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex items-start justify-between gap-3"><div className="min-w-0"><button type="button" onClick={() => void openDetails(professional)} className="truncate text-left font-semibold text-slate-900 hover:text-blue-800">{professional.firstName} {professional.lastName}</button><p className="mt-1 truncate text-sm text-slate-500">{professional.email || professional.phone || "No contact details"}</p></div><ProfessionalStatusBadge status={professional.status} /></div>
-                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-slate-500">Employee ID</dt><dd className="mt-1 font-medium">{professional.employeeId || "—"}</dd></div><div><dt className="text-xs text-slate-500">Title</dt><dd className="mt-1 truncate font-medium">{professional.jobTitle || "—"}</dd></div></dl>
-                  <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3"><button type="button" onClick={() => void openDetails(professional)} className="rounded-lg px-2 py-2 text-xs font-semibold text-blue-800">Details</button>{canWrite && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "edit", professional }); }} className="rounded-lg px-2 py-2 text-xs font-semibold text-slate-700">Edit</button>}{canArchive && professional.status === "ACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "archive", professional }); }} className="rounded-lg px-2 py-2 text-xs font-semibold text-red-700">Archive</button>}</div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-slate-500">Employee ID</dt><dd className="mt-1 font-medium">{professional.employeeId || "-"}</dd></div><div><dt className="text-xs text-slate-500">Profession</dt><dd className="mt-1 font-medium">{professional.profession === "ATTORNEY" ? "Attorney" : professional.profession || "-"}</dd></div><div><dt className="text-xs text-slate-500">Title</dt><dd className="mt-1 truncate font-medium">{professional.jobTitle || "-"}</dd></div></dl>
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3"><button type="button" onClick={() => void openDetails(professional)} className="rounded-lg px-2 py-2 text-xs font-semibold text-blue-800">Details</button>{canWrite && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "edit", professional }); }} className="rounded-lg px-2 py-2 text-xs font-semibold text-slate-700">Edit</button>}{canArchive && professional.status === "ACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "archive", professional }); }} className="rounded-lg px-2 py-2 text-xs font-semibold text-red-700">Archive</button>}{canArchive && professional.status === "INACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "restore", professional }); }} className="rounded-lg px-2 py-2 text-xs font-semibold text-emerald-800">Restore</button>}</div>
                 </article>)}
               </div>
 
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-                  <thead><tr className="bg-white text-[11px] uppercase tracking-[0.12em] text-slate-500"><th scope="col" className="px-6 py-3 font-semibold">Professional</th><th scope="col" className="px-4 py-3 font-semibold">Employee ID</th><th scope="col" className="px-4 py-3 font-semibold">Title / department</th><th scope="col" className="px-4 py-3 font-semibold">Status</th><th scope="col" className="px-6 py-3 text-right font-semibold">Actions</th></tr></thead>
+                  <thead><tr className="bg-white text-[11px] uppercase tracking-[0.12em] text-slate-500"><th scope="col" className="px-6 py-3 font-semibold">Professional</th><th scope="col" className="px-4 py-3 font-semibold">Employee ID</th><th scope="col" className="px-4 py-3 font-semibold">Profession</th><th scope="col" className="px-4 py-3 font-semibold">Title / department</th><th scope="col" className="px-4 py-3 font-semibold">Status</th><th scope="col" className="px-6 py-3 text-right font-semibold">Actions</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">{professionals.map((professional) => <tr key={professional.id} className="transition hover:bg-slate-50/80">
                     <td className="px-6 py-4"><div className="flex items-center gap-3"><div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-xs font-bold text-[#173b70]">{`${professional.firstName[0] ?? ""}${professional.lastName[0] ?? ""}`.toUpperCase()}</div><div className="min-w-0"><button type="button" onClick={() => void openDetails(professional)} className="block max-w-xs truncate text-left font-semibold text-slate-900 hover:text-blue-800">{professional.firstName} {professional.lastName}</button><p className="mt-1 max-w-xs truncate text-xs text-slate-500">{professional.email || professional.phone || "No contact details"}</p></div></div></td>
-                    <td className="px-4 py-4 text-slate-600">{professional.employeeId || "—"}</td><td className="px-4 py-4 text-slate-600">{professional.jobTitle || "—"}{professional.department && <span className="mt-1 block text-xs text-slate-400">{professional.department}</span>}</td><td className="px-4 py-4"><ProfessionalStatusBadge status={professional.status} /></td>
-                    <td className="px-6 py-4"><div className="flex justify-end gap-1"><button type="button" onClick={() => void openDetails(professional)} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-50">Details</button>{canWrite && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "edit", professional }); }} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Edit</button>}{canArchive && professional.status === "ACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "archive", professional }); }} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">Archive</button>}</div></td>
+                    <td className="px-4 py-4 text-slate-600">{professional.employeeId || "-"}</td><td className="px-4 py-4 text-slate-600">{professional.profession === "ATTORNEY" ? "Attorney" : professional.profession || "-"}</td><td className="px-4 py-4 text-slate-600">{professional.jobTitle || "—"}{professional.department && <span className="mt-1 block text-xs text-slate-400">{professional.department}</span>}</td><td className="px-4 py-4"><ProfessionalStatusBadge status={professional.status} /></td>
+                    <td className="px-6 py-4"><div className="flex justify-end gap-1"><button type="button" onClick={() => void openDetails(professional)} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-50">Details</button>{canWrite && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "edit", professional }); }} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Edit</button>}{canArchive && professional.status === "ACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "archive", professional }); }} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-50">Archive</button>}{canArchive && professional.status === "INACTIVE" && <button type="button" onClick={() => { setDialogError(null); setDialog({ kind: "restore", professional }); }} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Restore</button>}</div></td>
                   </tr>)}</tbody>
                 </table>
               </div>
@@ -271,6 +287,7 @@ export default function ProfessionalsPage() {
       {dialog?.kind === "edit" && <Dialog title="Edit professional" onClose={closeDialog} size="large"><p className="-mt-3 mb-5 text-sm text-slate-500">Update {dialog.professional.firstName} {dialog.professional.lastName}.</p><ProfessionalForm key={dialog.professional.id} professional={dialog.professional} submitting={dialogSubmitting} error={dialogError} onCancel={closeDialog} onSave={saveProfessional} /></Dialog>}
       {dialog?.kind === "details" && <Dialog title="Professional details" onClose={closeDialog} size="large">{dialogLoading ? <p role="status" className="py-10 text-center text-sm text-slate-500">Loading professional details...</p> : dialogError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{dialogError}</div> : detailProfessional ? <ProfessionalDetails professional={detailProfessional} canEdit={canWrite} onEdit={() => { setDialogError(null); setDialog({ kind: "edit", professional: detailProfessional }); }} /> : <p className="py-8 text-sm text-slate-500">No professional details available.</p>}</Dialog>}
       {dialog?.kind === "archive" && <Dialog title="Archive professional" onClose={closeDialog}><p className="text-sm leading-6 text-slate-600">Archive <span className="font-semibold text-slate-900">{dialog.professional.firstName} {dialog.professional.lastName}</span>? They will be marked inactive and hidden from the default active list. You can still find them using the Archived status filter.</p>{dialogError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{dialogError}</p>}<div className="mt-6 flex justify-end gap-3"><button type="button" disabled={dialogSubmitting} onClick={closeDialog} className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">Cancel</button><button type="button" disabled={dialogSubmitting} onClick={() => void confirmArchive(dialog.professional)} className="min-h-10 rounded-xl bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">{dialogSubmitting ? "Archiving..." : "Archive professional"}</button></div></Dialog>}
+      {dialog?.kind === "restore" && <Dialog title="Restore professional" onClose={closeDialog}><p className="text-sm leading-6 text-slate-600">Restore <span className="font-semibold text-slate-900">{dialog.professional.firstName} {dialog.professional.lastName}</span> to the active directory?</p>{dialogError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{dialogError}</p>}<div className="mt-6 flex justify-end gap-3"><button type="button" disabled={dialogSubmitting} onClick={closeDialog} className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">Cancel</button><button type="button" disabled={dialogSubmitting} onClick={() => void confirmRestore(dialog.professional)} className="min-h-10 rounded-xl bg-[#173b70] px-4 text-sm font-semibold text-white disabled:opacity-50">{dialogSubmitting ? "Restoring..." : "Restore professional"}</button></div></Dialog>}
     </AppShell>
   );
 }
