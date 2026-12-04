@@ -20,7 +20,7 @@ async function withServer(app, fn) {
 
 function appFor({ role = "ORG_ADMIN", session = true, licenseModel = {}, professionalModel = {} } = {}) {
   const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { req.session = session ? { userId, activeOrganizationId: org, save(callback) { callback(null); } } : {}; next(); });
+  app.use((req, _res, next) => { req.session = session ? { userId, activeOrganizationId: org, csrfToken: "test-csrf-token", save(callback) { callback(null); } } : {}; next(); });
   const defaultLicenseModel = {
     async create(input) { return { ...currentLicense(), ...input, _id: licId }; },
     find() { return { sort() { return this; }, skip() { return this; }, limit() { return Promise.resolve([]); } }; },
@@ -60,14 +60,14 @@ test("read routes allow all active roles; create, update, renew, and archive fol
     await withServer(appFor({ role }), async (base) => {
       assert.equal((await fetch(`${base}/api/licenses`)).status, 200, `${role} list`);
       assert.equal((await fetch(`${base}/api/licenses/${licId}`)).status, 200, `${role} get`);
-      const headers = { Origin: origin, "Content-Type": "application/json" };
+      const headers = { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" };
       const create = await fetch(`${base}/api/licenses`, { method: "POST", headers, body: JSON.stringify(body) });
       assert.equal(create.status, role === "STAFF" ? 403 : 201, `${role} create`);
       const update = await fetch(`${base}/api/licenses/${licId}`, { method: "PATCH", headers, body: JSON.stringify({ licenseType: "Updated" }) });
       assert.equal(update.status, role === "STAFF" ? 403 : 200, `${role} update`);
       const renew = await fetch(`${base}/api/licenses/${licId}/renew`, { method: "POST", headers, body: JSON.stringify({ newExpiryDate: "2027-01-01" }) });
       assert.equal(renew.status, role === "STAFF" ? 403 : 200, `${role} renew`);
-      const archive = await fetch(`${base}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: origin } });
+      const archive = await fetch(`${base}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token" } });
       assert.equal(archive.status, role === "ORG_ADMIN" ? 200 : 403, `${role} archive`);
     });
   }
@@ -81,10 +81,10 @@ test("foreign-organization license IDs are not readable or mutable", async () =>
   };
   await withServer(appFor({ licenseModel: notFoundModel }), async (base) => {
     assert.equal((await fetch(`${base}/api/licenses/${licId}`)).status, 404);
-    const headers = { Origin: origin, "Content-Type": "application/json" };
+    const headers = { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" };
     assert.equal((await fetch(`${base}/api/licenses/${licId}`, { method: "PATCH", headers, body: JSON.stringify({ licenseType: "Updated" }) })).status, 404);
     assert.equal((await fetch(`${base}/api/licenses/${licId}/renew`, { method: "POST", headers, body: JSON.stringify({ newExpiryDate: "2027-01-01" }) })).status, 404);
-    assert.equal((await fetch(`${base}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: origin } })).status, 404);
+    assert.equal((await fetch(`${base}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token" } })).status, 404);
   });
   assert.ok(scoped.length >= 4 && scoped.every((filter) => String(filter.organization) === org));
 });
@@ -92,7 +92,7 @@ test("foreign-organization license IDs are not readable or mutable", async () =>
 test("route rejects malformed license IDs and client-supplied tenant values", async () => {
   await withServer(appFor(), async (base) => {
     assert.equal((await fetch(`${base}/api/licenses/not-an-id`)).status, 400);
-    const response = await fetch(`${base}/api/licenses`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ ...body, organization: "forged" }) });
+    const response = await fetch(`${base}/api/licenses`, { method: "POST", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" }, body: JSON.stringify({ ...body, organization: "forged" }) });
     assert.equal(response.status, 400);
   });
 });
@@ -101,7 +101,7 @@ test("PATCH on an archived license returns 409 LICENSE_INACTIVE", async () => {
   await withServer(appFor({ licenseModel: { async findOne() { return currentLicense({ status: "INACTIVE" }); } } }), async (base) => {
     const response = await fetch(`${base}/api/licenses/${licId}`, {
       method: "PATCH",
-      headers: { Origin: origin, "Content-Type": "application/json" },
+      headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ licenseType: "Updated" }),
     });
     assert.equal(response.status, 409);

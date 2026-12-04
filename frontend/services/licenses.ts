@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { ActiveProfessionalOption, License, LicenseInput, LicenseListResponse, LicenseSortField, LicenseStatusFilter } from "@/types/license";
 
 export class LicenseApiError extends Error {
@@ -9,10 +9,8 @@ export class LicenseApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}/api/licenses${path}`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/licenses${path}`, {
     ...init,
-    credentials: "include",
-    cache: "no-store",
     headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
   const payload = await response.json().catch(() => ({}));

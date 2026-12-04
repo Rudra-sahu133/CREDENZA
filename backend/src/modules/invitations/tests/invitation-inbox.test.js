@@ -137,6 +137,7 @@ function makeHarness({ userEmailVerified = true, initialMemberships = [], initia
     userId: USER_A,
     workspaceContextVersion: 1,
     activeWorkspaceId: PERSONAL_A,
+    csrfToken: "test-csrf-token",
     save(cb) { cb(null); },
   };
 
@@ -166,7 +167,7 @@ function makeHarness({ userEmailVerified = true, initialMemberships = [], initia
     memberships,
     invitations,
     getSession() { return activeSession; },
-    setSession(next) { activeSession = { ...next, save(cb) { cb(null); } }; },
+    setSession(next) { activeSession = { ...next, csrfToken: next.csrfToken ?? "test-csrf-token", save(cb) { cb(null); } }; },
   };
 }
 
@@ -225,14 +226,14 @@ test("inbox denies unverified email and cross-user email access", async () => {
   await withServer(harness.wrapper, async (baseUrl) => {
     const acceptOther = await fetch(`${baseUrl}/api/invitations/inbox/${invBob}/accept`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(acceptOther.status, 403);
     assert.equal((await acceptOther.json()).code, "INVITATION_EMAIL_MISMATCH");
 
     const rejectOther = await fetch(`${baseUrl}/api/invitations/inbox/${invBob}/reject`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(rejectOther.status, 403);
     assert.equal((await rejectOther.json()).code, "INVITATION_EMAIL_MISMATCH");
@@ -251,7 +252,7 @@ test("accepting from inbox creates ACTIVE membership, preserves Personal active 
   await withServer(harness.wrapper, async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/invitations/inbox/${invAlice}/accept`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -286,21 +287,21 @@ test("rejecting from inbox is terminal and inactive membership is never auto-rea
   await withServer(harness.wrapper, async (baseUrl) => {
     const rejected = await fetch(`${baseUrl}/api/invitations/inbox/${invReject}/reject`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(rejected.status, 200);
     assert.equal((await rejected.json()).invitation.status, "REJECTED");
 
     const reAccept = await fetch(`${baseUrl}/api/invitations/inbox/${invReject}/accept`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(reAccept.status, 409);
     assert.equal((await reAccept.json()).code, "INVITATION_NOT_PENDING");
 
     const inactiveAccept = await fetch(`${baseUrl}/api/invitations/inbox/${invInactive}/accept`, {
       method: "POST",
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(inactiveAccept.status, 409);
     assert.equal((await inactiveAccept.json()).code, "MEMBERSHIP_INACTIVE");

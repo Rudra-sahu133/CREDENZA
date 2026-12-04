@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuthenticatedUser } from "../../../middleware/require-authenticated-user.js";
+import { requireCsrfToken } from "../../../middleware/require-csrf-token.js";
 import { requireFrontendOrigin } from "../../../middleware/require-frontend-origin.js";
 import { requireWorkspaceContext } from "../../../middleware/require-workspace-context.js";
 import { AppError } from "../../../utils/app-error.js";
@@ -35,6 +36,7 @@ export function createProfessionalRouter({ config, userModel, organizationModel,
   router.use(
     requireAuthenticatedUser(userModel),
     requireFrontendOrigin(config.frontendUrl),
+    requireCsrfToken(),
     requireWorkspaceContext({ membershipModel, organizationModel, workspaceContextService }),
   );
   router.get("/", controller.list);

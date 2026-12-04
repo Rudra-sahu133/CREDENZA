@@ -63,7 +63,7 @@ test("organization creation accepts the configured frontend Origin and rejects o
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.session = { userId: "user-1", save(callback) { callback(null); } };
+    req.session = { userId: "user-1", csrfToken: "test-csrf-token", save(callback) { callback(null); } };
     next();
   });
   app.use("/api/organizations", createOrganizationRouter({ config, userModel, organizationModel, membershipModel }));
@@ -72,7 +72,7 @@ test("organization creation accepts the configured frontend Origin and rejects o
   await withServer(app, async (baseUrl) => {
     const allowed = await fetch(`${baseUrl}/api/organizations`, {
       method: "POST",
-      headers: { Origin: config.frontendUrl, "Content-Type": "application/json" },
+      headers: { Origin: config.frontendUrl, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Northstar" }),
     });
     assert.equal(allowed.status, 201);

@@ -20,7 +20,7 @@ async function withServer(app, run) {
 
 function makeApp({ role = "ORG_ADMIN", session = true, certificateModel = {}, professionalModel = {} } = {}) {
   const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { req.session = session ? { userId, activeOrganizationId: org, save(callback) { callback(null); } } : {}; next(); });
+  app.use((req, _res, next) => { req.session = session ? { userId, activeOrganizationId: org, csrfToken: "test-csrf-token", save(callback) { callback(null); } } : {}; next(); });
   const model = {
     async create(input) { return { ...row, ...input }; },
     find() { return { sort() { return this; }, skip() { return this; }, limit() { return Promise.resolve([row]); } }; },
@@ -54,10 +54,10 @@ test("active roles can read; ORG_ADMIN and OPERATIONS write; only ORG_ADMIN arch
   for (const role of ["ORG_ADMIN", "OPERATIONS", "STAFF"]) await withServer(makeApp({ role }), async (base) => {
     assert.equal((await fetch(`${base}/api/certificates`)).status, 200, `${role} list`);
     assert.equal((await fetch(`${base}/api/certificates/${certId}`)).status, 200, `${role} get`);
-    const headers = { Origin: origin, "Content-Type": "application/json" };
+    const headers = { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" };
     assert.equal((await fetch(`${base}/api/certificates`, { method: "POST", headers, body: JSON.stringify(body) })).status, role === "STAFF" ? 403 : 201, `${role} create`);
     assert.equal((await fetch(`${base}/api/certificates/${certId}`, { method: "PATCH", headers, body: JSON.stringify({ certificateName: "Updated" }) })).status, role === "STAFF" ? 403 : 200, `${role} update`);
-    assert.equal((await fetch(`${base}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: origin } })).status, role === "ORG_ADMIN" ? 200 : 403, `${role} archive`);
+    assert.equal((await fetch(`${base}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token" } })).status, role === "ORG_ADMIN" ? 200 : 403, `${role} archive`);
   });
 });
 
@@ -65,9 +65,9 @@ test("certificate IDs remain tenant scoped and malformed IDs/client tenant value
   const filters = [];
   await withServer(makeApp({ certificateModel: { async findOne(filter) { filters.push(filter); return null; }, async findOneAndUpdate(filter) { filters.push(filter); return null; } } }), async (base) => {
     assert.equal((await fetch(`${base}/api/certificates/${certId}`)).status, 404);
-    assert.equal((await fetch(`${base}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: origin } })).status, 404);
+    assert.equal((await fetch(`${base}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token" } })).status, 404);
     assert.equal((await fetch(`${base}/api/certificates/not-an-id`)).status, 400);
-    const response = await fetch(`${base}/api/certificates`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ ...body, organization: "forged" }) });
+    const response = await fetch(`${base}/api/certificates`, { method: "POST", headers: { Origin: origin, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" }, body: JSON.stringify({ ...body, organization: "forged" }) });
     assert.equal(response.status, 400);
   });
   assert.ok(filters.length >= 2 && filters.every((filter) => String(filter.organization) === org));

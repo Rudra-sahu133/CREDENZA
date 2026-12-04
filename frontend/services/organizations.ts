@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { CurrentOrganization, OrganizationChoices } from "@/types/organization";
 
 export class OrganizationApiError extends Error {
@@ -26,9 +26,8 @@ export async function fetchCurrentOrganization(): Promise<CurrentOrganization> {
 }
 
 export async function createOrganization(input: { name: string; industry?: string }): Promise<CurrentOrganization> {
-  const response = await fetch(`${getApiBaseUrl()}/api/organizations`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/organizations`, {
     method: "POST",
-    credentials: "include",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -48,9 +47,8 @@ export async function fetchOrganizationChoices(): Promise<OrganizationChoices> {
 }
 
 export async function selectActiveOrganization(organizationId: string): Promise<CurrentOrganization> {
-  const response = await fetch(`${getApiBaseUrl()}/api/organizations/active`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/organizations/active`, {
     method: "POST",
-    credentials: "include",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",

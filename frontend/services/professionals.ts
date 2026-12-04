@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { Profession, Professional, ProfessionalInput, ProfessionalListResponse, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
 
 export class ProfessionalApiError extends Error {
@@ -9,10 +9,8 @@ export class ProfessionalApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}/api/professionals${path}`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/professionals${path}`, {
     ...init,
-    credentials: "include",
-    cache: "no-store",
     headers: {
       Accept: "application/json",
       ...(init.body ? { "Content-Type": "application/json" } : {}),

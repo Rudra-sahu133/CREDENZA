@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuthenticatedUser } from "../../../middleware/require-authenticated-user.js";
+import { requireCsrfToken } from "../../../middleware/require-csrf-token.js";
 import { AppError } from "../../../utils/app-error.js";
 import { createAuthController } from "../controllers/auth.controller.js";
 
@@ -29,7 +30,7 @@ export function createAuthRouter({ config, oauthClient, userModel, workspaceCont
       return next(new AppError(403, "Request origin is not allowed."));
     }
     return next();
-  }, controller.logout);
+  }, requireCsrfToken({ allowUnauthenticated: true }), controller.logout);
 
   return router;
 }

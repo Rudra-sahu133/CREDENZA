@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { Certificate, CertificateInput, CertificateListResponse, CertificateSortField } from "@/types/certificate";
 
 export class CertificateApiError extends Error {
@@ -6,8 +6,8 @@ export class CertificateApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}/api/certificates${path}`, {
-    ...init, credentials: "include", cache: "no-store",
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/certificates${path}`, {
+    ...init,
     headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
   const payload = await response.json().catch(() => ({}));

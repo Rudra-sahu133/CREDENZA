@@ -1,15 +1,28 @@
 import type { AuthUser } from "@/types/auth";
 
 const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000").replace(/\/$/, "");
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+let csrfTokenMemory: string | null = null;
 
 export function getApiBaseUrl() {
   return apiBaseUrl;
 }
 
+export function getCsrfToken() {
+  return csrfTokenMemory;
+}
+
+export function clearCsrfToken() {
+  csrfTokenMemory = null;
+}
+
 export class AuthApiError extends Error {
-  constructor(message: string, public readonly status: number) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.name = "AuthApiError";
+    this.status = status;
   }
 }
 
@@ -27,23 +40,72 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     headers: { Accept: "application/json" },
   });
 
-  if (response.status === 401) return null;
+  if (response.status === 401) {
+    clearCsrfToken();
+    return null;
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new AuthApiError(payload.error || "Unable to check your sign-in status.", response.status);
   }
+  csrfTokenMemory = typeof payload.csrfToken === "string" && payload.csrfToken ? payload.csrfToken : null;
   return payload.user as AuthUser;
 }
 
-export async function logout(): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/api/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-    headers: { Accept: "application/json" },
-  });
+export async function fetchWithCsrf(input: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const isUnsafe = UNSAFE_METHODS.has(method);
 
-  if (!response.ok && response.status !== 204) {
-    const payload = await response.json().catch(() => ({}));
-    throw new AuthApiError(payload.error || "Unable to sign out.", response.status);
+  if (isUnsafe && !csrfTokenMemory) {
+    await fetchCurrentUser().catch(() => null);
+  }
+
+  const send = () => {
+    const headers = new Headers(init.headers);
+    if (!headers.has("Accept")) headers.set("Accept", "application/json");
+    if (isUnsafe && csrfTokenMemory && !headers.has("X-CSRF-Token")) {
+      headers.set("X-CSRF-Token", csrfTokenMemory);
+    }
+    return fetch(input, {
+      ...init,
+      credentials: "include",
+      cache: init.cache ?? "no-store",
+      headers,
+    });
+  };
+
+  let response = await send();
+
+  if (isUnsafe && response.status === 403) {
+    const cloned = response.clone();
+    const payload = await cloned.json().catch(() => ({}));
+    if (payload?.code === "CSRF_TOKEN_INVALID") {
+      const refreshedUser = await fetchCurrentUser().catch(() => null);
+      if (refreshedUser && csrfTokenMemory) {
+        response = await send();
+      }
+    }
+  }
+
+  if (response.status === 401) {
+    clearCsrfToken();
+  }
+
+  return response;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    const response = await fetchWithCsrf(`${apiBaseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+
+    if (!response.ok && response.status !== 204) {
+      const payload = await response.json().catch(() => ({}));
+      throw new AuthApiError(payload.error || "Unable to sign out.", response.status);
+    }
+  } finally {
+    clearCsrfToken();
   }
 }

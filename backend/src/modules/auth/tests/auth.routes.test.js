@@ -280,6 +280,9 @@ test("OAuth creates an account session with Personal default Workspace, /me retu
     assert.equal(JSON.stringify(payload).includes("test-id-token"), false);
     assert.equal(JSON.stringify(payload).includes("test-access-token"), false);
     assert.equal(JSON.stringify(payload).includes("test-refresh-token"), false);
+    assert.equal(typeof payload.csrfToken, "string");
+    assert.ok(payload.csrfToken.length >= 32);
+    assert.equal(callback.headers.get("location").includes(payload.csrfToken), false);
 
     const currentWorkspace = await fetch(`${baseUrl}/api/workspaces/current`, { headers: { Cookie: authenticatedCookie } });
     assert.equal(currentWorkspace.status, 200);
@@ -287,17 +290,36 @@ test("OAuth creates an account session with Personal default Workspace, /me retu
     assert.equal(workspacePayload.workspace.type, "PERSONAL");
     assert.equal(workspacePayload.contextRole, "PERSONAL_OWNER");
 
-    const switched = await fetch(`${baseUrl}/api/workspaces/active`, {
+    const missingCsrf = await fetch(`${baseUrl}/api/workspaces/active`, {
       method: "POST",
       headers: { Cookie: authenticatedCookie, Origin: configured.frontendUrl, "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: ORG_ID }),
+    });
+    assert.equal(missingCsrf.status, 403);
+    assert.equal((await missingCsrf.json()).code, "CSRF_TOKEN_INVALID");
+
+    const switched = await fetch(`${baseUrl}/api/workspaces/active`, {
+      method: "POST",
+      headers: {
+        Cookie: authenticatedCookie,
+        Origin: configured.frontendUrl,
+        "X-CSRF-Token": payload.csrfToken,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ workspaceId: ORG_ID }),
     });
     assert.equal(switched.status, 200);
     assert.equal((await switched.json()).workspace.type, "ORGANIZATION");
 
-    const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+    const logoutMissingCsrf = await fetch(`${baseUrl}/api/auth/logout`, {
       method: "POST",
       headers: { Cookie: authenticatedCookie, Origin: configured.frontendUrl },
+    });
+    assert.equal(logoutMissingCsrf.status, 403);
+
+    const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Cookie: authenticatedCookie, Origin: configured.frontendUrl, "X-CSRF-Token": payload.csrfToken },
     });
     assert.equal(logout.status, 204);
 

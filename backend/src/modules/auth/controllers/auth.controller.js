@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { AppError } from "../../../utils/app-error.js";
+import { createCsrfToken } from "../../../middleware/require-csrf-token.js";
 import { isSuperAdminUser } from "../../../middleware/require-super-admin.js";
 import { saveWorkspaceContext } from "../../workspaces/services/workspace-context.service.js";
 import { createGoogleAuthService } from "../services/google-auth.service.js";
@@ -82,11 +83,13 @@ export function createAuthController({ config, oauthClient, userModel, workspace
         // Replace the pre-authentication session ID before marking the session authenticated.
         await regenerateSession(req.session);
         req.session.userId = userId;
+        req.session.csrfToken = createCsrfToken();
         if (personalContext) {
           try {
             await saveWorkspaceContext(req.session, personalContext);
           } catch (error) {
             delete req.session.userId;
+            delete req.session.csrfToken;
             throw error;
           }
         } else {
@@ -99,19 +102,30 @@ export function createAuthController({ config, oauthClient, userModel, workspace
       }
     },
 
-    async me(req, res) {
-      const user = req.authenticatedUser;
-      res.set("Cache-Control", "no-store");
-      return res.status(200).json({
-        user: {
-          id: String(user._id ?? user.id),
-          name: user.name,
-          email: user.email,
-          picture: user.picture ?? null,
-          emailVerified: user.emailVerified,
-          isSuperAdmin: isSuperAdminUser(user, config),
-        },
-      });
+    async me(req, res, next) {
+      try {
+        const user = req.authenticatedUser;
+        if (req.session && typeof req.session.csrfToken !== "string") {
+          req.session.csrfToken = createCsrfToken();
+          if (typeof req.session.save === "function") {
+            await saveSession(req.session);
+          }
+        }
+        res.set("Cache-Control", "no-store");
+        return res.status(200).json({
+          user: {
+            id: String(user._id ?? user.id),
+            name: user.name,
+            email: user.email,
+            picture: user.picture ?? null,
+            emailVerified: user.emailVerified,
+            isSuperAdmin: isSuperAdminUser(user, config),
+          },
+          csrfToken: req.session?.csrfToken ?? null,
+        });
+      } catch (error) {
+        return next(error);
+      }
     },
 
     async logout(req, res, next) {

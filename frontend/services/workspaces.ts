@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { WorkspaceContext, WorkspaceListResponse } from "@/types/workspace";
 
 const STALE_OR_SELECTION_CODES = new Set([
@@ -57,18 +57,16 @@ export async function fetchCurrentWorkspace(): Promise<WorkspaceContext> {
 }
 
 export async function ensurePersonalWorkspace(): Promise<WorkspaceContext> {
-  const response = await fetch(`${getApiBaseUrl()}/api/workspaces/personal/ensure`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/workspaces/personal/ensure`, {
     method: "POST",
-    credentials: "include",
     headers: { Accept: "application/json" },
   });
   return readWorkspaceResponse<WorkspaceContext>(response);
 }
 
 export async function switchActiveWorkspace(workspaceId: string): Promise<WorkspaceContext> {
-  const response = await fetch(`${getApiBaseUrl()}/api/workspaces/active`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}/api/workspaces/active`, {
     method: "POST",
-    credentials: "include",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",

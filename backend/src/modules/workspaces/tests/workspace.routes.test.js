@@ -31,7 +31,7 @@ function makeApp({ authenticated = true } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    if (authenticated) req.session = { userId: "authenticated-user", save(callback) { callback(null); } };
+    if (authenticated) req.session = { userId: "authenticated-user", csrfToken: "test-csrf-token", save(callback) { callback(null); } };
     next();
   });
   app.use("/api/workspaces", createWorkspaceRouter({
@@ -97,7 +97,7 @@ test("workspace switching requires configured Origin and accepts only workspaceI
     ]) {
       const response = await fetch(`${baseUrl}/api/workspaces/active`, {
         method: "POST",
-        headers: { Origin: config.frontendUrl, "Content-Type": "application/json" },
+        headers: { Origin: config.frontendUrl, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       assert.equal(response.status, 400);
@@ -105,7 +105,7 @@ test("workspace switching requires configured Origin and accepts only workspaceI
 
     const selected = await fetch(`${baseUrl}/api/workspaces/active`, {
       method: "POST",
-      headers: { Origin: config.frontendUrl, "Content-Type": "application/json" },
+      headers: { Origin: config.frontendUrl, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ workspaceId: WORKSPACE_ID }),
     });
     assert.equal(selected.status, 200);
@@ -118,14 +118,14 @@ test("Personal ensure rejects client owner, role, or organization fields", async
   await withServer(app, async (baseUrl) => {
     const invalid = await fetch(`${baseUrl}/api/workspaces/personal/ensure`, {
       method: "POST",
-      headers: { Origin: config.frontendUrl, "Content-Type": "application/json" },
+      headers: { Origin: config.frontendUrl, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ ownerUserId: "another-user", role: "ORG_ADMIN", organizationId: "507f1f77bcf86cd799439012" }),
     });
     assert.equal(invalid.status, 400);
     assert.equal(calls.length, 0);
 
     const ensured = await fetch(`${baseUrl}/api/workspaces/personal/ensure`, {
-      method: "POST", headers: { Origin: config.frontendUrl },
+      method: "POST", headers: { Origin: config.frontendUrl, "X-CSRF-Token": "test-csrf-token" },
     });
     assert.equal(ensured.status, 200);
     assert.deepEqual(calls, [["ensure", "authenticated-user"]]);

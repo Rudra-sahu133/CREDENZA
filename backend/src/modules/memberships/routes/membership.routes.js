@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuthenticatedUser } from "../../../middleware/require-authenticated-user.js";
+import { requireCsrfToken } from "../../../middleware/require-csrf-token.js";
 import { requireOrganizationAdmin, requireOrganizationMembership } from "../../../middleware/require-organization-membership.js";
 import { requireFrontendOrigin } from "../../../middleware/require-frontend-origin.js";
 import { createMembershipController } from "../controllers/membership.controller.js";
@@ -12,7 +13,7 @@ export function createMembershipRouter({ config, userModel, organizationModel, m
   const organizationMember = requireOrganizationMembership({ membershipModel, organizationModel, workspaceContextService });
   const controller = createMembershipController(createMembershipService({ membershipModel, organizationModel }));
 
-  router.use(authenticated, sameOrigin, organizationMember);
+  router.use(authenticated, sameOrigin, requireCsrfToken(), organizationMember);
   router.get("/", controller.list);
   router.patch("/:membershipId/role", requireOrganizationAdmin, controller.updateRole);
   router.patch("/:membershipId/status", requireOrganizationAdmin, controller.updateStatus);

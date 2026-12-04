@@ -94,6 +94,7 @@ function makeHarness({ role = "STAFF" } = {}) {
     userId: USER_A,
     workspaceContextVersion: 1,
     activeWorkspaceId: PERSONAL_A,
+    csrfToken: "test-csrf-token",
     save(cb) { cb(null); },
   };
 
@@ -141,7 +142,7 @@ function makeHarness({ role = "STAFF" } = {}) {
 
   return {
     wrapper,
-    setSession(next) { currentSession = { ...next, save(cb) { cb(null); } }; },
+    setSession(next) { currentSession = { ...next, csrfToken: next.csrfToken ?? "test-csrf-token", save(cb) { cb(null); } }; },
     models: { professionalModel, licenseModel, certificateModel, courseModel, courseAssignmentModel },
   };
 }
@@ -160,7 +161,7 @@ async function withServer(app, callback) {
 test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business modules while Team/Invitations stay org-only", async () => {
   const harness = makeHarness();
   await withServer(harness.wrapper, async (baseUrl) => {
-    const headers = { Origin: ORIGIN, "Content-Type": "application/json" };
+    const headers = { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" };
 
     // Team and Invitations remain organization-only
     for (const [method, path] of [["GET", "/api/memberships"], ["GET", "/api/invitations"]]) {
@@ -180,11 +181,11 @@ test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business mod
     assert.equal(String(harness.models.professionalModel.rows[0].workspace), PERSONAL_A);
     assert.equal(harness.models.professionalModel.rows[0].organization, null);
 
-    const proArchive = await fetch(`${baseUrl}/api/professionals/${proId}`, { method: "DELETE", headers: { Origin: ORIGIN } });
+    const proArchive = await fetch(`${baseUrl}/api/professionals/${proId}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } });
     assert.equal(proArchive.status, 200);
     assert.equal((await proArchive.json()).professional.status, "INACTIVE");
 
-    const proRestore = await fetch(`${baseUrl}/api/professionals/${proId}/restore`, { method: "POST", headers: { Origin: ORIGIN } });
+    const proRestore = await fetch(`${baseUrl}/api/professionals/${proId}/restore`, { method: "POST", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } });
     assert.equal(proRestore.status, 200);
     assert.equal((await proRestore.json()).professional.status, "ACTIVE");
 
@@ -214,7 +215,7 @@ test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business mod
     });
     assert.equal(licRenew.status, 200);
 
-    const licArchive = await fetch(`${baseUrl}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: ORIGIN } });
+    const licArchive = await fetch(`${baseUrl}/api/licenses/${licId}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } });
     assert.equal(licArchive.status, 200);
     assert.equal((await licArchive.json()).license.status, "INACTIVE");
 
@@ -231,7 +232,7 @@ test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business mod
     });
     assert.equal(certCreate.status, 201);
     const certId = (await certCreate.json()).certificate.id;
-    const certArchive = await fetch(`${baseUrl}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: ORIGIN } });
+    const certArchive = await fetch(`${baseUrl}/api/certificates/${certId}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } });
     assert.equal(certArchive.status, 200);
     assert.equal((await certArchive.json()).certificate.status, "INACTIVE");
 
@@ -260,7 +261,7 @@ test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business mod
     assert.equal(assignComplete.status, 200);
     assert.equal((await assignComplete.json()).assignment.status, "COMPLETED");
 
-    const courseArchive = await fetch(`${baseUrl}/api/courses/${courseId}`, { method: "DELETE", headers: { Origin: ORIGIN } });
+    const courseArchive = await fetch(`${baseUrl}/api/courses/${courseId}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } });
     assert.equal(courseArchive.status, 200);
     assert.equal((await courseArchive.json()).course.status, "INACTIVE");
   });
@@ -269,7 +270,7 @@ test("PERSONAL_OWNER has full CRUD and archive/restore across all 5 business mod
 test("cross-workspace isolation prevents Personal <-> Personal and Personal <-> Organization IDOR and cross-references", async () => {
   const harness = makeHarness({ role: "ORG_ADMIN" });
   await withServer(harness.wrapper, async (baseUrl) => {
-    const headers = { Origin: ORIGIN, "Content-Type": "application/json" };
+    const headers = { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" };
 
     // Create Personal A professional and course
     const proRes = await fetch(`${baseUrl}/api/professionals`, {
@@ -323,7 +324,7 @@ test("ORGANIZATION Workspace preserves STAFF read-only and OPERATIONS write-with
     assert.equal((await fetch(`${baseUrl}/api/professionals`)).status, 200);
     assert.equal((await fetch(`${baseUrl}/api/professionals`, {
       method: "POST",
-      headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ firstName: "Jane", lastName: "Doe" }),
     })).status, 403);
   });
@@ -333,11 +334,11 @@ test("ORGANIZATION Workspace preserves STAFF read-only and OPERATIONS write-with
   await withServer(opsHarness.wrapper, async (baseUrl) => {
     const created = await fetch(`${baseUrl}/api/professionals`, {
       method: "POST",
-      headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+      headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token", "Content-Type": "application/json" },
       body: JSON.stringify({ firstName: "Jane", lastName: "Doe" }),
     });
     assert.equal(created.status, 201);
     const id = (await created.json()).professional.id;
-    assert.equal((await fetch(`${baseUrl}/api/professionals/${id}`, { method: "DELETE", headers: { Origin: ORIGIN } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/professionals/${id}`, { method: "DELETE", headers: { Origin: ORIGIN, "X-CSRF-Token": "test-csrf-token" } })).status, 403);
   });
 });

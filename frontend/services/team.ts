@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { InboxInvitation, InvitationStatus, OrganizationInvitation, OrganizationRole, TeamMember, MembershipStatus } from "@/types/team";
 
 export class TeamApiError extends Error {
@@ -9,10 +9,8 @@ export class TeamApiError extends Error {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}${path}`, {
     ...init,
-    credentials: "include",
-    cache: "no-store",
     headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
   const payload = await response.json().catch(() => ({}));

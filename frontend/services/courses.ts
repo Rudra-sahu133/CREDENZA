@@ -1,9 +1,9 @@
-import { getApiBaseUrl } from "@/services/auth";
+import { fetchWithCsrf, getApiBaseUrl } from "@/services/auth";
 import type { Course, CourseAssignment, CourseAssignmentInput, CourseAssignmentListResponse, CourseInput, CourseListResponse, CourseProfessionalOption, CourseSortField, CourseStatus, AssignmentSortField, AssignmentStatusFilter } from "@/types/course";
 
 export class CourseApiError extends Error { constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); this.name = "CourseApiError"; } }
 async function request<T>(root: string, path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}${root}${path}`, { ...init, credentials: "include", cache: "no-store", headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers } });
+  const response = await fetchWithCsrf(`${getApiBaseUrl()}${root}${path}`, { ...init, headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers } });
   const payload = await response.json().catch(() => ({})); if (!response.ok) throw new CourseApiError(payload.error || "Course request failed.", response.status, payload.code); return payload as T;
 }
 export function listCourses(input: { search?: string; category?: string; status?: CourseStatus | "ALL"; page?: number; limit?: number; sortBy?: CourseSortField; sortOrder?: "asc" | "desc" }, signal?: AbortSignal): Promise<CourseListResponse> {
