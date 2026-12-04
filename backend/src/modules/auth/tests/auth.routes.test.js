@@ -274,6 +274,7 @@ test("OAuth creates an account session with Personal default Workspace, /me retu
       email: "test@example.com",
       picture: "https://example.com/profile.png",
       emailVerified: true,
+      isSuperAdmin: false,
     });
     assert.equal(JSON.stringify(payload).includes("google-user-1"), false);
     assert.equal(JSON.stringify(payload).includes("test-id-token"), false);

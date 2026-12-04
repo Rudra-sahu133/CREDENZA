@@ -1,0 +1,220 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import mongoose from "mongoose";
+import express from "express";
+import { createApp } from "../../../app.js";
+
+const ORIGIN = "http://localhost:3000";
+const USER_ADMIN = "507f1f77bcf86cd799439011";
+const USER_MULTI_ORG = "507f1f77bcf86cd799439012";
+const USER_UNVERIFIED = "507f1f77bcf86cd799439013";
+const ORG_1 = "507f1f77bcf86cd799439014";
+const ORG_2 = "507f1f77bcf86cd799439015";
+const WS_PERSONAL_1 = "507f1f77bcf86cd799439016";
+
+const same = (a, b) => a != null && b != null && String(a) === String(b);
+
+function matches(doc, filter = {}) {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === "$or") return expected.some((part) => matches(doc, part));
+    const value = doc[key];
+    if (expected instanceof RegExp) return typeof value === "string" && expected.test(value);
+    if (expected && typeof expected === "object" && !(expected instanceof mongoose.Types.ObjectId) && !(expected instanceof Date)) {
+      if ("$in" in expected) return expected.$in.some((item) => same(value, item));
+      if ("$gt" in expected) return value > expected.$gt;
+      return true;
+    }
+    return same(value, expected);
+  });
+}
+
+function makeQueryModel(rows) {
+  return {
+    find(filter = {}) {
+      let matched = rows.filter((row) => matches(row, filter));
+      return {
+        sort() { return this; },
+        skip(n) { matched = matched.slice(n); return this; },
+        limit(n) { return Promise.resolve(matched.slice(0, n)); },
+        then(resolve, reject) { return Promise.resolve(matched).then(resolve, reject); },
+      };
+    },
+    async findOne(filter = {}) {
+      return rows.find((row) => matches(row, filter)) ?? null;
+    },
+    async findById(id) {
+      return rows.find((row) => same(row._id, id)) ?? null;
+    },
+    async countDocuments(filter = {}) {
+      return rows.filter((row) => matches(row, filter)).length;
+    },
+  };
+}
+
+function makeHarness({ sessionUserId = USER_ADMIN, superAdminEmails = ["super@example.com"] } = {}) {
+  const now = new Date();
+  const future = new Date(Date.now() + 86_400_000);
+  const users = [
+    { _id: USER_ADMIN, googleId: "g-1", name: "Super User", email: "super@example.com", emailVerified: true, createdAt: now },
+    { _id: USER_MULTI_ORG, googleId: "g-2", name: "Multi Org User", email: "member@example.com", emailVerified: true, createdAt: now },
+    { _id: USER_UNVERIFIED, googleId: "g-3", name: "Unverified Admin", email: "unverified-super@example.com", emailVerified: false, createdAt: now },
+  ];
+  const organizations = [
+    { _id: ORG_1, name: "Alpha Health", slug: "alpha-health", industry: "Healthcare", status: "ACTIVE", createdBy: USER_ADMIN, createdAt: now },
+    { _id: ORG_2, name: "Beta Legal", slug: "beta-legal", industry: "Legal", status: "ACTIVE", createdBy: USER_MULTI_ORG, createdAt: now },
+  ];
+  const memberships = [
+    { _id: new mongoose.Types.ObjectId(), user: USER_ADMIN, organization: ORG_1, role: "ORG_ADMIN", status: "ACTIVE", joinedAt: now },
+    { _id: new mongoose.Types.ObjectId(), user: USER_MULTI_ORG, organization: ORG_1, role: "OPERATIONS", status: "ACTIVE", joinedAt: now },
+    { _id: new mongoose.Types.ObjectId(), user: USER_MULTI_ORG, organization: ORG_2, role: "STAFF", status: "ACTIVE", joinedAt: now },
+  ];
+  const workspaces = [
+    { _id: WS_PERSONAL_1, type: "PERSONAL", status: "ACTIVE", ownerUserId: USER_ADMIN, organizationId: null, createdAt: now },
+    { _id: ORG_1, type: "ORGANIZATION", status: "ACTIVE", ownerUserId: null, organizationId: ORG_1, createdAt: now },
+  ];
+  const invitations = [
+    { _id: new mongoose.Types.ObjectId(), organization: ORG_1, email: "pending@example.com", role: "STAFF", status: "PENDING", expiresAt: future, createdAt: now },
+    { _id: new mongoose.Types.ObjectId(), organization: ORG_2, email: "rejected@example.com", role: "OPERATIONS", status: "REJECTED", expiresAt: future, createdAt: now, rejectedAt: now },
+  ];
+  const professionals = [
+    { _id: new mongoose.Types.ObjectId(), organization: ORG_1 },
+    { _id: new mongoose.Types.ObjectId(), organization: ORG_2 },
+  ];
+  const licenses = [{ _id: new mongoose.Types.ObjectId(), organization: ORG_1 }];
+  const certificates = [{ _id: new mongoose.Types.ObjectId(), organization: ORG_1, certificateName: "Private Cert", certificateNumber: "SECRET-99" }];
+
+  let currentSession = sessionUserId
+    ? { userId: sessionUserId, role: "SUPER_ADMIN", save(cb) { cb(null); } }
+    : null;
+
+  const wrapper = express();
+  wrapper.use((req, _res, next) => {
+    if (currentSession) req.session = currentSession;
+    next();
+  });
+  wrapper.use(createApp({
+    config: {
+      nodeEnv: "test",
+      corsOrigin: ORIGIN,
+      frontendUrl: ORIGIN,
+      oauthConfigured: false,
+      workspaceProvisioningEnabled: true,
+      workspaceIndexesReady: true,
+      superAdminEmails,
+    },
+    userModel: makeQueryModel(users),
+    organizationModel: makeQueryModel(organizations),
+    membershipModel: makeQueryModel(memberships),
+    workspaceModel: makeQueryModel(workspaces),
+    invitationModel: makeQueryModel(invitations),
+    professionalModel: makeQueryModel(professionals),
+    licenseModel: makeQueryModel(licenses),
+    certificateModel: makeQueryModel(certificates),
+  }));
+
+  return {
+    wrapper,
+    setUser(userId) { currentSession = userId ? { userId, role: "SUPER_ADMIN", save(cb) { cb(null); } } : null; },
+  };
+}
+
+async function withServer(app, callback) {
+  const server = app.listen(0);
+  await once(server, "listening");
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try { await callback(baseUrl); }
+  finally {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
+  }
+}
+
+test("super-admin endpoints deny unauthenticated, non-allowlisted, and unverified-email callers", async () => {
+  const unauth = makeHarness({ sessionUserId: null });
+  await withServer(unauth.wrapper, async (baseUrl) => {
+    assert.equal((await fetch(`${baseUrl}/api/super-admin/overview`)).status, 401);
+  });
+
+  const nonAdmin = makeHarness({ sessionUserId: USER_MULTI_ORG });
+  await withServer(nonAdmin.wrapper, async (baseUrl) => {
+    for (const path of ["/overview", "/organizations", `/organizations/${ORG_1}`, "/users", `/users/${USER_MULTI_ORG}`, "/activity"]) {
+      const res = await fetch(`${baseUrl}/api/super-admin${path}`, {
+        headers: { "X-Role": "SUPER_ADMIN" },
+      });
+      assert.equal(res.status, 403);
+      assert.equal((await res.json()).code, "SUPER_ADMIN_REQUIRED");
+    }
+  });
+
+  const unverified = makeHarness({
+    sessionUserId: USER_UNVERIFIED,
+    superAdminEmails: ["super@example.com", "unverified-super@example.com"],
+  });
+  await withServer(unverified.wrapper, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/super-admin/overview`);
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).code, "SUPER_ADMIN_REQUIRED");
+  });
+});
+
+test("super-admin overview avoids double-counting multi-org users and returns accurate aggregates", async () => {
+  const harness = makeHarness();
+  await withServer(harness.wrapper, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/super-admin/overview`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.metrics.totalUsers, 3);
+    assert.equal(data.metrics.usersWithPersonalWorkspace, 1);
+    assert.equal(data.metrics.totalActiveOrganizations, 2);
+    assert.equal(data.metrics.totalActiveMemberships, 3);
+    assert.equal(data.metrics.totalPendingInvitations, 1);
+    assert.deepEqual(data.metrics.aggregates, { professionals: 2, licenses: 1, certificates: 1 });
+    assert.deepEqual(data.invitationStats, { pending: 1, accepted: 0, rejected: 1, expired: 0, revoked: 0 });
+  });
+});
+
+test("super-admin organization and user views return grouped roles, counts, and no private certificate or googleId data", async () => {
+  const harness = makeHarness();
+  await withServer(harness.wrapper, async (baseUrl) => {
+    const orgList = await fetch(`${baseUrl}/api/super-admin/organizations?q=Alpha`);
+    assert.equal(orgList.status, 200);
+    const orgListBody = await orgList.json();
+    assert.equal(orgListBody.organizations.length, 1);
+    assert.equal(orgListBody.organizations[0].activeMemberCount, 2);
+
+    const orgDetail = await fetch(`${baseUrl}/api/super-admin/organizations/${ORG_1}`);
+    assert.equal(orgDetail.status, 200);
+    const orgDetailBody = await orgDetail.json();
+    assert.equal(orgDetailBody.memberCounts.uniqueActiveUsers, 2);
+    assert.equal(orgDetailBody.membersByRole.ORG_ADMIN.length, 1);
+    assert.equal(orgDetailBody.membersByRole.OPERATIONS.length, 1);
+    assert.equal(orgDetailBody.membersByRole.STAFF.length, 0);
+    assert.deepEqual(orgDetailBody.aggregates, { professionals: 1, licenses: 1, certificates: 1 });
+    assert.equal(JSON.stringify(orgDetailBody).includes("SECRET-99"), false);
+
+    const userList = await fetch(`${baseUrl}/api/super-admin/users?q=Multi`);
+    assert.equal(userList.status, 200);
+    const userListBody = await userList.json();
+    assert.equal(userListBody.users.length, 1);
+    assert.equal(userListBody.users[0].activeMembershipCount, 2);
+    assert.equal(JSON.stringify(userListBody).includes("g-2"), false);
+
+    const userDetail = await fetch(`${baseUrl}/api/super-admin/users/${USER_ADMIN}`);
+    assert.equal(userDetail.status, 200);
+    const userDetailBody = await userDetail.json();
+    assert.equal(userDetailBody.personalWorkspace.id, WS_PERSONAL_1);
+    assert.equal(userDetailBody.organizations.length, 1);
+
+    const activity = await fetch(`${baseUrl}/api/super-admin/activity?limit=10`);
+    assert.equal(activity.status, 200);
+    assert.ok((await activity.json()).events.length > 0);
+
+    // Read-only enforcement: mutations are not mounted
+    const mutation = await fetch(`${baseUrl}/api/super-admin/organizations/${ORG_1}`, {
+      method: "DELETE",
+      headers: { Origin: ORIGIN },
+    });
+    assert.equal(mutation.status, 404);
+  });
+});

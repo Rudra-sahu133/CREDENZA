@@ -22,6 +22,7 @@ type Props = {
   role: string;
   workspaceType?: WorkspaceType | null;
   workspaceRefreshKey?: number;
+  isSuperAdmin?: boolean;
   onWorkspaceChanged?: (context: WorkspaceContext) => void;
   onSignOut: () => Promise<void>;
 };
@@ -33,6 +34,7 @@ export function AppShell({
   role,
   workspaceType = null,
   workspaceRefreshKey = 0,
+  isSuperAdmin = false,
   onWorkspaceChanged,
   onSignOut,
 }: Props) {
@@ -75,6 +77,11 @@ export function AppShell({
         <div className="mt-auto border-t border-white/10 p-4">
           <div className="truncate px-2 pb-3 text-sm font-medium" title={userName}>{userName}</div>
           <div className="px-2 pb-3 text-xs text-blue-200">{role}</div>
+          {isSuperAdmin && (
+            <Link href="/super-admin/dashboard" className="mb-2 block w-full rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-blue-100 hover:bg-white/15">
+              Platform Control Center
+            </Link>
+          )}
           {signOutError && <p role="alert" className="mb-2 text-xs text-red-200">{signOutError}</p>}
           <button type="button" disabled={signingOut} onClick={() => void handleSignOut()} className="w-full rounded-xl px-3 py-2 text-left text-sm text-slate-300 hover:bg-white/8 hover:text-white disabled:opacity-50">{signingOut ? "Signing out..." : "Sign out"}</button>
         </div>

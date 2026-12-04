@@ -78,6 +78,7 @@ export default function DashboardPage() {
       role={context?.contextRole ?? "Member"}
       workspaceType={context?.workspace.type ?? null}
       workspaceRefreshKey={workspaceRefreshKey}
+      isSuperAdmin={Boolean(auth.user?.isSuperAdmin)}
       onWorkspaceChanged={(next) => {
         setContext(next);
         void loadCurrentWorkspace();

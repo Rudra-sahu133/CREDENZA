@@ -27,6 +27,10 @@ const smtpUser = process.env.SMTP_USER ?? "";
 const smtpPassword = process.env.SMTP_PASSWORD ?? "";
 const workspaceProvisioningEnabledValue = process.env.WORKSPACE_PROVISIONING_ENABLED?.trim().toLowerCase() ?? "false";
 const workspaceIndexesReadyValue = process.env.WORKSPACE_INDEXES_READY?.trim().toLowerCase() ?? "false";
+const superAdminEmailsRaw = process.env.SUPER_ADMIN_EMAILS?.trim() || "";
+const superAdminEmails = superAdminEmailsRaw
+  ? [...new Set(superAdminEmailsRaw.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean))]
+  : [];
 
 const errors = [];
 function parseOrigin(value, name) {
@@ -89,6 +93,12 @@ if (invitationEmailMode === "smtp") {
 if (!["true", "false"].includes(smtpSecureValue)) errors.push("SMTP_SECURE must be true or false.");
 if (!["true", "false"].includes(workspaceProvisioningEnabledValue)) errors.push("WORKSPACE_PROVISIONING_ENABLED must be true or false.");
 if (!["true", "false"].includes(workspaceIndexesReadyValue)) errors.push("WORKSPACE_INDEXES_READY must be true or false.");
+for (const email of superAdminEmails) {
+  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.push("SUPER_ADMIN_EMAILS must contain only valid comma-separated email addresses.");
+    break;
+  }
+}
 if (invitationEmailFrom.length > 320 || /[\r\n]/.test(invitationEmailFrom)) {
   errors.push("INVITATION_EMAIL_FROM must be a single-line address of 320 characters or fewer.");
 }
@@ -131,6 +141,7 @@ export const env = Object.freeze({
   },
   workspaceProvisioningEnabled: workspaceProvisioningEnabledValue === "true",
   workspaceIndexesReady: workspaceIndexesReadyValue === "true",
+  superAdminEmails: Object.freeze(superAdminEmails),
   oauthConfigured: missingOAuthConfiguration.length === 0,
   missingOAuthConfiguration,
 });

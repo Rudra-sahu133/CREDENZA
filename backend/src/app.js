@@ -35,6 +35,7 @@ import {
 } from "./modules/workspaces/services/workspace-context.service.js";
 import { createWorkspaceApiService } from "./modules/workspaces/services/workspace-api.service.js";
 import { createWorkspaceRouter } from "./modules/workspaces/routes/workspace.routes.js";
+import { createPlatformAdminRouter } from "./modules/platform-admin/routes/platform-admin.routes.js";
 
 export function createApp({
   config = env,
@@ -123,6 +124,17 @@ export function createApp({
   app.use("/api/certificates", createCertificateRouter({ config, userModel, organizationModel, membershipModel, certificateModel, professionalModel, workspaceContextService }));
   app.use("/api/courses", createCourseRouter({ config, userModel, organizationModel, membershipModel, courseModel, assignmentModel: courseAssignmentModel, workspaceContextService }));
   app.use("/api/course-assignments", createCourseAssignmentRouter({ config, userModel, organizationModel, membershipModel, assignmentModel: courseAssignmentModel, courseModel, professionalModel, workspaceContextService }));
+  app.use("/api/super-admin", createPlatformAdminRouter({
+    config,
+    userModel,
+    organizationModel,
+    membershipModel,
+    workspaceModel,
+    invitationModel,
+    professionalModel,
+    licenseModel,
+    certificateModel,
+  }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

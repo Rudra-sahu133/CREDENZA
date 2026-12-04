@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { AppError } from "../../../utils/app-error.js";
+import { isSuperAdminUser } from "../../../middleware/require-super-admin.js";
 import { saveWorkspaceContext } from "../../workspaces/services/workspace-context.service.js";
 import { createGoogleAuthService } from "../services/google-auth.service.js";
 import {
@@ -108,6 +109,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
           email: user.email,
           picture: user.picture ?? null,
           emailVerified: user.emailVerified,
+          isSuperAdmin: isSuperAdminUser(user, config),
         },
       });
     },
