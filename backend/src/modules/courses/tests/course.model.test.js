@@ -14,5 +14,5 @@ test("Course normalizes fields, validates duration/credits and defines tenant in
   await assert.rejects(valid({ duration: 2 }).validate()); await assert.rejects(valid({ creditsAvailable: -1 }).validate());
   assert.equal(Course.schema.path("organization").options.immutable, true); assert.equal(Course.schema.path("createdBy").options.immutable, true);
   const indexes = Course.schema.indexes(); assert.ok(indexes.some(([keys]) => keys.organization === 1 && keys.status === 1 && keys.name === 1));
-  const unique = indexes.find(([keys]) => keys.organization === 1 && keys.code === 1); assert.equal(unique[1].unique, true); assert.deepEqual(unique[1].partialFilterExpression, { code: { $type: "string" } });
+  const unique = indexes.find(([keys]) => keys.organization === 1 && keys.code === 1); assert.equal(unique[1].unique, true); assert.deepEqual(unique[1].partialFilterExpression, { organization: { $type: "objectId" }, code: { $type: "string" } });
 });

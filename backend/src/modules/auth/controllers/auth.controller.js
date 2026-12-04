@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { AppError } from "../../../utils/app-error.js";
+import { saveWorkspaceContext } from "../../workspaces/services/workspace-context.service.js";
 import { createGoogleAuthService } from "../services/google-auth.service.js";
 import {
   consumeOAuthTransaction,
@@ -20,7 +21,7 @@ function regenerateSession(session) {
   });
 }
 
-export function createAuthController({ config, oauthClient, userModel }) {
+export function createAuthController({ config, oauthClient, userModel, workspaceContextService }) {
   const googleAuth = createGoogleAuthService(userModel);
 
   return {
@@ -71,11 +72,25 @@ export function createAuthController({ config, oauthClient, userModel }) {
         });
         const identity = assertVerifiedGoogleIdentity(ticket.getPayload(), transaction.nonce);
         const user = await googleAuth.findOrCreateUser(identity);
+        const userId = String(user._id ?? user.id);
+
+        const personalContext = workspaceContextService
+          ? await workspaceContextService.ensurePersonalWorkspace(userId)
+          : null;
 
         // Replace the pre-authentication session ID before marking the session authenticated.
         await regenerateSession(req.session);
-        req.session.userId = String(user._id ?? user.id);
-        await saveSession(req.session);
+        req.session.userId = userId;
+        if (personalContext) {
+          try {
+            await saveWorkspaceContext(req.session, personalContext);
+          } catch (error) {
+            delete req.session.userId;
+            throw error;
+          }
+        } else {
+          await saveSession(req.session);
+        }
 
         return res.redirect(303, transaction.returnTo ? `${config.frontendUrl}${transaction.returnTo}` : `${config.frontendUrl}/login`);
       } catch (error) {

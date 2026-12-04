@@ -37,5 +37,5 @@ test("Certificate references, immutable tenant, timestamps, and indexes follow t
   assert.ok(indexes.some(([fields]) => fields.organization === 1 && fields.professional === 1));
   const unique = indexes.find(([fields]) => fields.organization === 1 && fields.professional === 1 && fields.certificateNumber === 1);
   assert.equal(unique[1].unique, true);
-  assert.deepEqual(unique[1].partialFilterExpression, { certificateNumber: { $type: "string" } });
+  assert.deepEqual(unique[1].partialFilterExpression, { organization: { $type: "objectId" }, certificateNumber: { $type: "string" } });
 });

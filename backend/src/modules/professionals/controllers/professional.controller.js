@@ -1,3 +1,4 @@
+import { resolveTenantFromRequest } from "../../workspaces/services/workspace-scope.js";
 import { validateProfessionalId, validateProfessionalListQuery } from "../validators/professional.validators.js";
 
 function userId(req) {
@@ -9,7 +10,7 @@ export function createProfessionalController(service) {
     async create(req, res, next) {
       try {
         const result = await service.create({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           actorId: userId(req),
           body: req.body,
         });
@@ -20,7 +21,7 @@ export function createProfessionalController(service) {
     async list(req, res, next) {
       try {
         const result = await service.list({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           query: validateProfessionalListQuery(req.query),
         });
         return res.status(200).json(result);
@@ -30,7 +31,7 @@ export function createProfessionalController(service) {
     async get(req, res, next) {
       try {
         const result = await service.get({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           professionalId: validateProfessionalId(req.params.professionalId),
         });
         return res.status(200).json(result);
@@ -40,7 +41,7 @@ export function createProfessionalController(service) {
     async update(req, res, next) {
       try {
         const result = await service.update({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           actorId: userId(req),
           professionalId: validateProfessionalId(req.params.professionalId),
           body: req.body,
@@ -52,7 +53,7 @@ export function createProfessionalController(service) {
     async archive(req, res, next) {
       try {
         const result = await service.archive({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           actorId: userId(req),
           professionalId: validateProfessionalId(req.params.professionalId),
         });
@@ -63,7 +64,7 @@ export function createProfessionalController(service) {
     async restore(req, res, next) {
       try {
         const result = await service.restore({
-          organizationId: String(req.organization._id ?? req.organization.id),
+          tenant: resolveTenantFromRequest(req),
           actorId: userId(req),
           professionalId: validateProfessionalId(req.params.professionalId),
         });

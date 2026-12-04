@@ -101,7 +101,7 @@ test("Professional indexes organization status and organization employee ID uniq
   const employeeIdIndex = indexes.find(([fields]) => fields.organization === 1 && fields.employeeId === 1);
   assert.ok(employeeIdIndex, "expected compound organization and employeeId index");
   assert.equal(employeeIdIndex[1].unique, true);
-  assert.deepEqual(employeeIdIndex[1].partialFilterExpression, { employeeId: { $type: "string" } });
+  assert.deepEqual(employeeIdIndex[1].partialFilterExpression, { organization: { $type: "objectId" }, employeeId: { $type: "string" } });
 
   const firstTenantRecord = validProfessional({ employeeId: " emp-7 " });
   const secondTenantRecord = validProfessional({ organization: anotherOrganizationId, employeeId: "EMP-7" });

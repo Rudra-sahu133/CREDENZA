@@ -1,6 +1,6 @@
 export type OrganizationRole = "ORG_ADMIN" | "OPERATIONS" | "STAFF";
 export type MembershipStatus = "ACTIVE" | "INACTIVE" | "PROVISIONING";
-export type InvitationStatus = "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
+export type InvitationStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "REVOKED";
 
 export type TeamMember = {
   id: string;
@@ -17,5 +17,16 @@ export type OrganizationInvitation = {
   status: InvitationStatus;
   expiresAt: string;
   acceptedAt: string | null;
+  rejectedAt?: string | null;
+  createdAt: string;
+};
+
+export type InboxInvitation = {
+  id: string;
+  organization: { id: string; name: string; slug: string };
+  email: string;
+  role: OrganizationRole;
+  status: InvitationStatus;
+  expiresAt: string;
   createdAt: string;
 };

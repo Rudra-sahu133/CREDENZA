@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getGoogleLoginUrl } from "@/services/auth";
-import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
+import { fetchCurrentWorkspace, isStaleWorkspaceError, WorkspaceApiError } from "@/services/workspaces";
 import { useAuth } from "@/hooks/use-auth";
 
 function GoogleMark() {
@@ -29,15 +29,15 @@ export default function LoginPage() {
   const routeAuthenticatedUser = useCallback(async () => {
     setRoutingError(null);
     try {
-      const current = await fetchCurrentOrganization();
-      router.replace(current.organization && current.membership ? "/dashboard" : "/onboarding");
+      await fetchCurrentWorkspace();
+      router.replace("/dashboard");
     } catch (cause) {
-      if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) {
-        router.replace("/organizations/select");
-      } else if (cause instanceof OrganizationApiError && cause.status === 401) {
+      if (cause instanceof WorkspaceApiError && cause.status === 401) {
         await refresh();
+      } else if (isStaleWorkspaceError(cause)) {
+        router.replace("/organizations/select");
       } else {
-        setRoutingError(cause instanceof Error ? cause.message : "Unable to load your organization access.");
+        setRoutingError(cause instanceof Error ? cause.message : "Unable to load your workspace access.");
       }
     }
   }, [refresh, router]);

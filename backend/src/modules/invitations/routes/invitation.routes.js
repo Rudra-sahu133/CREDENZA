@@ -5,7 +5,7 @@ import { requireFrontendOrigin } from "../../../middleware/require-frontend-orig
 import { createInvitationController } from "../controllers/invitation.controller.js";
 import { createInvitationService } from "../services/invitation.service.js";
 
-export function createInvitationRouter({ config, userModel, organizationModel, membershipModel, invitationModel, emailService }) {
+export function createInvitationRouter({ config, userModel, organizationModel, membershipModel, invitationModel, emailService, workspaceContextService }) {
   const router = Router();
   const authenticated = requireAuthenticatedUser(userModel);
   const sameOrigin = requireFrontendOrigin(config.frontendUrl);
@@ -14,7 +14,10 @@ export function createInvitationRouter({ config, userModel, organizationModel, m
   }));
 
   router.post("/accept", authenticated, sameOrigin, controller.accept);
-  router.use(authenticated, sameOrigin, requireOrganizationMembership({ membershipModel, organizationModel }), requireOrganizationAdmin);
+  router.get("/inbox", authenticated, controller.listInbox);
+  router.post("/inbox/:invitationId/accept", authenticated, sameOrigin, controller.acceptInbox);
+  router.post("/inbox/:invitationId/reject", authenticated, sameOrigin, controller.rejectInbox);
+  router.use(authenticated, sameOrigin, requireOrganizationMembership({ membershipModel, organizationModel, workspaceContextService }), requireOrganizationAdmin);
   router.post("/", controller.create);
   router.get("/", controller.list);
   router.post("/:invitationId/resend", controller.resend);

@@ -37,6 +37,6 @@ test("License references and immutable fields, timestamps, renewals bound and in
   assert.ok(indexes.some(([fields]) => fields.organization === 1 && fields.status === 1 && fields.expiryDate === 1));
   const unique = indexes.find(([fields]) => fields.organization === 1 && fields.jurisdiction === 1 && fields.licenseType === 1 && fields.licenseNumber === 1);
   assert.equal(unique[1].unique, true);
-  assert.deepEqual(unique[1].partialFilterExpression, { licenseNumber: { $type: "string" } });
+  assert.deepEqual(unique[1].partialFilterExpression, { organization: { $type: "objectId" }, licenseNumber: { $type: "string" } });
   assert.deepEqual(unique[1].collation, { locale: "en", strength: 2 });
 });

@@ -14,5 +14,5 @@ test("Course assignment defines organization relationship indexes and terminal s
   const indexes = Assignment.schema.indexes();
   assert.ok(indexes.some(([keys]) => keys.organization === 1 && keys.professional === 1 && keys.status === 1));
   const unique = indexes.find(([keys]) => keys.organization === 1 && keys.course === 1 && keys.professional === 1);
-  assert.equal(unique[1].unique, true); assert.deepEqual(unique[1].partialFilterExpression, { isOpen: true });
+  assert.equal(unique[1].unique, true); assert.deepEqual(unique[1].partialFilterExpression, { organization: { $type: "objectId" }, isOpen: true });
 });

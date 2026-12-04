@@ -75,9 +75,12 @@ function fakeOAuthClient() {
   return oauth;
 }
 
+const USER_ID = "507f1f77bcf86cd799439011";
+const ORG_ID = "507f1f77bcf86cd799439012";
+
 function fakeUserModel() {
   const user = {
-    _id: "user-1",
+    _id: USER_ID,
     googleId: "google-user-1",
     name: "Test Google User",
     email: "test@example.com",
@@ -94,7 +97,62 @@ function fakeUserModel() {
       assert.equal(options.upsert, true);
       return user;
     },
-    async findById(id) { return id === "user-1" ? user : null; },
+    async findOne(query) { return String(query?._id) === USER_ID ? user : null; },
+    async findById(id) { return String(id) === USER_ID ? user : null; },
+  };
+}
+
+function fakeWorkspaceModels({ organizations = [], memberships = [], workspaces = [] } = {}) {
+  const same = (a, b) => a != null && b != null && String(a) === String(b);
+  const workspaceRecords = [...workspaces];
+  return {
+    workspaceRecords,
+    workspaceModel: {
+      async findOne(query) {
+        return workspaceRecords.find((w) => {
+          if (query._id && !same(w._id, query._id)) return false;
+          if (query.type && w.type !== query.type) return false;
+          if (query.ownerUserId && !same(w.ownerUserId, query.ownerUserId)) return false;
+          if (query.organizationId && !same(w.organizationId, query.organizationId)) return false;
+          return true;
+        }) ?? null;
+      },
+      async find(query) {
+        if (!query?.$or) return workspaceRecords;
+        return workspaceRecords.filter((w) => query.$or.some((part) => {
+          if (part._id?.$in) return part._id.$in.some((id) => same(w._id, id));
+          if (part.organizationId?.$in) return part.organizationId.$in.some((id) => same(w.organizationId, id));
+          return false;
+        }));
+      },
+      async create(doc) {
+        const created = { ...doc };
+        workspaceRecords.push(created);
+        return created;
+      },
+      async updateOne(filter, update) {
+        const found = workspaceRecords.find((w) => same(w._id, filter._id) && w.status === filter.status);
+        if (!found) return { matchedCount: 0 };
+        Object.assign(found, update.$set);
+        return { matchedCount: 1 };
+      },
+    },
+    organizationModel: {
+      async findOne(query) {
+        return organizations.find((org) => (!query._id || same(org._id, query._id)) && (!query.status || org.status === query.status)) ?? null;
+      },
+      async find(query) {
+        return organizations.filter((org) => (!query._id?.$in || query._id.$in.some((id) => same(org._id, id))) && (!query.status || org.status === query.status));
+      },
+    },
+    membershipModel: {
+      async findOne(query) {
+        return memberships.find((m) => (!query.user || same(m.user, query.user)) && (!query.organization || same(m.organization, query.organization)) && (!query.status || m.status === query.status)) ?? null;
+      },
+      async find(query) {
+        return memberships.filter((m) => (!query.user || same(m.user, query.user)) && (!query.status || m.status === query.status));
+      },
+    },
   };
 }
 
@@ -175,10 +233,20 @@ test("production session cookie uses the secure host-only configuration", async 
   });
 });
 
-test("OAuth creates an account session, /me returns safe user data, and logout destroys it", async () => {
+test("OAuth creates an account session with Personal default Workspace, /me returns safe user data, and logout destroys it", async () => {
   const oauthClient = fakeOAuthClient();
   const userModel = fakeUserModel();
-  const app = createApp({ config: configured, sessionStore: new session.MemoryStore(), oauthClient, userModel });
+  const models = fakeWorkspaceModels({
+    organizations: [{ _id: ORG_ID, name: "Org One", status: "ACTIVE" }],
+    memberships: [{ user: USER_ID, organization: ORG_ID, role: "ORG_ADMIN", status: "ACTIVE" }],
+  });
+  const app = createApp({
+    config: configured,
+    sessionStore: new session.MemoryStore(),
+    oauthClient,
+    userModel,
+    ...models,
+  });
 
   await withServer(app, async (baseUrl) => {
     const start = await fetch(`${baseUrl}/api/auth/google`, { redirect: "manual" });
@@ -201,7 +269,7 @@ test("OAuth creates an account session, /me returns safe user data, and logout d
     assert.equal(me.status, 200);
     const payload = await me.json();
     assert.deepEqual(payload.user, {
-      id: "user-1",
+      id: USER_ID,
       name: "Test Google User",
       email: "test@example.com",
       picture: "https://example.com/profile.png",
@@ -211,6 +279,20 @@ test("OAuth creates an account session, /me returns safe user data, and logout d
     assert.equal(JSON.stringify(payload).includes("test-id-token"), false);
     assert.equal(JSON.stringify(payload).includes("test-access-token"), false);
     assert.equal(JSON.stringify(payload).includes("test-refresh-token"), false);
+
+    const currentWorkspace = await fetch(`${baseUrl}/api/workspaces/current`, { headers: { Cookie: authenticatedCookie } });
+    assert.equal(currentWorkspace.status, 200);
+    const workspacePayload = await currentWorkspace.json();
+    assert.equal(workspacePayload.workspace.type, "PERSONAL");
+    assert.equal(workspacePayload.contextRole, "PERSONAL_OWNER");
+
+    const switched = await fetch(`${baseUrl}/api/workspaces/active`, {
+      method: "POST",
+      headers: { Cookie: authenticatedCookie, Origin: configured.frontendUrl, "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: ORG_ID }),
+    });
+    assert.equal(switched.status, 200);
+    assert.equal((await switched.json()).workspace.type, "ORGANIZATION");
 
     const logout = await fetch(`${baseUrl}/api/auth/logout`, {
       method: "POST",
@@ -240,6 +322,84 @@ test("logout succeeds and clears the cookie when no session exists", async () =>
     assert.equal(response.status, 204);
     assert.match(response.headers.get("set-cookie"), /credenza\.sid=/);
     assert.match(response.headers.get("set-cookie"), /Max-Age=0|Expires=/);
+  });
+});
+
+test("OAuth provisioning readiness failure does not create an authenticated or partial session", async () => {
+  const oauthClient = fakeOAuthClient();
+  const userModel = fakeUserModel();
+  const models = fakeWorkspaceModels();
+  const productionDisabledConfig = {
+    ...configured,
+    nodeEnv: "production",
+    frontendUrl: "https://app.example.com",
+    corsOrigin: "https://app.example.com",
+    googleCallbackUrl: "https://api.example.com/api/auth/google/callback",
+    sessionCookieSameSite: "none",
+    workspaceProvisioningEnabled: false,
+    workspaceIndexesReady: false,
+  };
+  const app = createApp({
+    config: productionDisabledConfig,
+    sessionStore: new session.MemoryStore(),
+    oauthClient,
+    userModel,
+    ...models,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const start = await fetch(`${baseUrl}/api/auth/google`, {
+      headers: { "X-Forwarded-Proto": "https" },
+      redirect: "manual",
+    });
+    const stateCookie = cookieFrom(start);
+    const callback = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=test-auth-code&state=${encodeURIComponent(oauthClient.authOptions.state)}`,
+      { headers: { Cookie: stateCookie, "X-Forwarded-Proto": "https" }, redirect: "manual" },
+    );
+    assert.equal(callback.status, 503);
+    assert.equal((await callback.json()).code, "WORKSPACE_PROVISIONING_DISABLED");
+
+    const me = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: stateCookie } });
+    assert.equal(me.status, 401);
+  });
+});
+
+test("OAuth session persistence failure during Workspace context save leaves session unauthenticated", async () => {
+  const oauthClient = fakeOAuthClient();
+  const userModel = fakeUserModel();
+  const models = fakeWorkspaceModels();
+  const store = new session.MemoryStore();
+  let setCalls = 0;
+  const originalSet = store.set.bind(store);
+  store.set = (sid, sess, cb) => {
+    setCalls += 1;
+    if (setCalls >= 3) {
+      cb(new Error("store unavailable"));
+      return;
+    }
+    originalSet(sid, sess, cb);
+  };
+  const app = createApp({
+    config: configured,
+    sessionStore: store,
+    oauthClient,
+    userModel,
+    ...models,
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const start = await fetch(`${baseUrl}/api/auth/google`, { redirect: "manual" });
+    const stateCookie = cookieFrom(start);
+    const callback = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=test-auth-code&state=${encodeURIComponent(oauthClient.authOptions.state)}`,
+      { headers: { Cookie: stateCookie }, redirect: "manual" },
+    );
+    assert.equal(callback.status, 503);
+    assert.equal((await callback.json()).code, "WORKSPACE_SESSION_SAVE_FAILED");
+
+    const me = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: stateCookie } });
+    assert.equal(me.status, 401);
   });
 });
 

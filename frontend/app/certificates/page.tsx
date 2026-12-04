@@ -8,10 +8,10 @@ import { Dialog } from "@/components/common/dialog";
 import { CertificateDetails, CertificateExpiryBadge, CertificateStatusBadge, certificateDate } from "@/components/certificates/certificate-badges";
 import { CertificateForm } from "@/components/certificates/certificate-form";
 import { useAuth } from "@/hooks/use-auth";
-import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
+import { fetchCurrentWorkspace, isStaleWorkspaceError, WorkspaceApiError } from "@/services/workspaces";
 import { archiveCertificate, CertificateApiError, createCertificate, getCertificate, listCertificateProfessionals, listCertificates, updateCertificate } from "@/services/certificates";
 import type { Certificate, CertificateExpiryState, CertificateInput, CertificateSortField } from "@/types/certificate";
-import type { OrganizationRole } from "@/types/team";
+import type { WorkspaceContextRole, WorkspaceType } from "@/types/workspace";
 
 const PAGE_SIZE = 20;
 type DialogState = { kind: "create" } | { kind: "edit" | "details" | "archive"; certificate: Certificate } | null;
@@ -25,7 +25,7 @@ function errorMessage(cause: unknown, fallback: string) {
 
 export default function CertificatesPage() {
   const auth = useAuth(); const router = useRouter();
-  const [contextLoading, setContextLoading] = useState(true); const [organizationName, setOrganizationName] = useState(""); const [role, setRole] = useState<OrganizationRole | null>(null); const [contextError, setContextError] = useState<string | null>(null);
+  const [contextLoading, setContextLoading] = useState(true); const [organizationName, setOrganizationName] = useState(""); const [workspaceType, setWorkspaceType] = useState<WorkspaceType | null>(null); const [role, setRole] = useState<WorkspaceContextRole | null>(null); const [contextError, setContextError] = useState<string | null>(null);
   const [certificates, setCertificates] = useState<Certificate[]>([]); const [professionals, setProfessionals] = useState<{ id: string; firstName: string; lastName: string }[]>([]);
   const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 }); const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState(""); const [search, setSearch] = useState(""); const [professionalId, setProfessionalId] = useState(""); const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ALL">("ACTIVE"); const [expiryState, setExpiryState] = useState<CertificateExpiryState | "">("");
@@ -37,11 +37,11 @@ export default function CertificatesPage() {
     if (auth.status === "unauthenticated") { router.replace("/login"); return; }
     if (auth.status !== "authenticated") return;
     let active = true;
-    void fetchCurrentOrganization().then((current) => { if (!active) return; if (!current.organization || !current.membership) { router.replace("/onboarding"); return; } setOrganizationName(current.organization.name); setRole(current.membership.role as OrganizationRole); setContextError(null); }).catch((cause: unknown) => { if (!active) return; if (cause instanceof OrganizationApiError && cause.status === 401) router.replace("/login"); else if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) router.replace("/organizations/select"); else setContextError(cause instanceof Error ? cause.message : "Unable to verify organization access."); }).finally(() => { if (active) setContextLoading(false); });
+    void fetchCurrentWorkspace().then((current) => { if (!active) return; setOrganizationName(current.workspace.name); setWorkspaceType(current.workspace.type); setRole(current.contextRole); setContextError(null); }).catch((cause: unknown) => { if (!active) return; if (cause instanceof WorkspaceApiError && cause.status === 401) router.replace("/login"); else if (isStaleWorkspaceError(cause)) router.replace("/organizations/select"); else setContextError(cause instanceof Error ? cause.message : "Unable to verify workspace access."); }).finally(() => { if (active) setContextLoading(false); });
     return () => { active = false; };
   }, [auth.status, router]);
 
-  const handleAccessError = useCallback((cause: unknown) => { if (cause instanceof CertificateApiError && cause.status === 401) { router.replace("/login"); return true; } if (cause instanceof CertificateApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED"].includes(cause.code ?? "")) { router.replace("/organizations/select"); return true; } return false; }, [router]);
+  const handleAccessError = useCallback((cause: unknown) => { if (cause instanceof CertificateApiError && cause.status === 401) { router.replace("/login"); return true; } if (cause instanceof CertificateApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED", "ACTIVE_WORKSPACE_REQUIRED", "WORKSPACE_CONTEXT_STALE", "WORKSPACE_CONTEXT_INVALID", "WORKSPACE_ACCESS_DENIED", "WORKSPACE_NOT_FOUND"].includes(cause.code ?? "")) { router.replace("/organizations/select"); return true; } return false; }, [router]);
 
   useEffect(() => {
     if (contextLoading || !role) return; let active = true; const controller = new AbortController();
@@ -81,12 +81,12 @@ export default function CertificatesPage() {
   async function archive(certificate: Certificate) { setDialogSubmitting(true); setDialogError(null); try { await archiveCertificate(certificate.id); closeDialog(); setNotice("Certificate archived."); setRefreshKey((n) => n + 1); } catch (cause) { if (!handleAccessError(cause)) setDialogError(errorMessage(cause, "Unable to archive certificate.")); } finally { setDialogSubmitting(false); } }
   function submitSearch(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }
 
-  const canWrite = role === "ORG_ADMIN" || role === "OPERATIONS"; const canArchive = role === "ORG_ADMIN";
+  const canWrite = role === "PERSONAL_OWNER" || role === "ORG_ADMIN" || role === "OPERATIONS"; const canArchive = role === "PERSONAL_OWNER" || role === "ORG_ADMIN";
   const loadingPage = auth.status === "loading" || contextLoading || (auth.status === "authenticated" && !role && !contextError);
   if (auth.status === "error") return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] p-6"><section className="w-full max-w-md rounded-2xl bg-white p-7 shadow-sm"><h1 className="text-lg font-semibold">Sign-in check failed</h1><p role="alert" className="mt-2 text-sm text-slate-600">{auth.error}</p><button type="button" onClick={() => void auth.refresh()} className="mt-5 rounded-xl bg-[#173b70] px-4 py-2.5 text-sm font-semibold text-white">Try again</button></section></main>;
   if (loadingPage) return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] text-sm text-slate-600" role="status">Loading your organization...</main>;
 
-  return <AppShell organizationName={organizationName} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}><main className="mx-auto max-w-7xl">
+  return <AppShell organizationName={organizationName} workspaceType={workspaceType} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}><main className="mx-auto max-w-7xl">
     <header className="mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-800">Credentials</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Certificates</h1><p className="mt-2 text-sm text-slate-500">Track professional certifications for {organizationName}.</p></div>{canWrite && <button type="button" onClick={() => void startCreate()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#173b70] px-4 text-sm font-semibold text-white hover:bg-[#10264a]">+ Add certificate</button>}</header>
     {contextError && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{contextError}</div>}{notice && <div role="status" className="mb-5 flex justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"><span>{notice}</span><button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice">×</button></div>}
     <section className="mb-5"><h2 className="sr-only">Certificate expiry summary</h2>{statsError && <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{statsError}</div>}<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{([ ["expired", "Expired", "EXPIRED", "text-red-700"], ["dueSoon", "Due in 30 days", "DUE_SOON", "text-amber-700"], ["valid", "Valid", "VALID", "text-emerald-700"], ["noExpiry", "No expiry", "NO_EXPIRY", "text-slate-700"] ] as const).map(([key, label, filter, color]) => <button key={key} type="button" onClick={() => { setExpiryState(expiryState === filter ? "" : filter); setPage(1); }} className={`rounded-2xl border bg-white p-5 text-left shadow-sm transition hover:border-slate-300 ${expiryState === filter ? "border-blue-700 ring-2 ring-blue-100" : "border-slate-200"}`}><span className="text-sm font-medium text-slate-500">{label}</span><span className={`mt-2 block text-3xl font-semibold ${color}`}>{stats?.[key] ?? "…"}</span></button>)}</div></section>

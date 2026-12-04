@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from "@/services/auth";
-import type { InvitationStatus, OrganizationInvitation, OrganizationRole, TeamMember, MembershipStatus } from "@/types/team";
+import type { InboxInvitation, InvitationStatus, OrganizationInvitation, OrganizationRole, TeamMember, MembershipStatus } from "@/types/team";
 
 export class TeamApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -28,3 +28,6 @@ export const revokeInvitation = (id: string) => request<{ invitation: { id: stri
 export const updateMemberRole = (id: string, role: OrganizationRole) => request(`/api/memberships/${encodeURIComponent(id)}/role`, { method: "PATCH", body: JSON.stringify({ role }) });
 export const updateMemberStatus = (id: string, status: Exclude<MembershipStatus, "PROVISIONING">) => request(`/api/memberships/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 export const acceptInvitation = (token: string) => request("/api/invitations/accept", { method: "POST", body: JSON.stringify({ token }) });
+export const listInboxInvitations = () => request<{ invitations: InboxInvitation[] }>("/api/invitations/inbox");
+export const acceptInboxInvitation = (invitationId: string) => request<{ organization: { id: string; name: string }; membership: { id: string; role: OrganizationRole; status: MembershipStatus }; alreadyMember: boolean }>(`/api/invitations/inbox/${encodeURIComponent(invitationId)}/accept`, { method: "POST" });
+export const rejectInboxInvitation = (invitationId: string) => request<{ invitation: { id: string; status: InvitationStatus; rejectedAt: string } }>(`/api/invitations/inbox/${encodeURIComponent(invitationId)}/reject`, { method: "POST" });

@@ -16,7 +16,8 @@ const renewalSchema = new mongoose.Schema({
 }, { _id: false });
 
 const licenseSchema = new mongoose.Schema({
-  organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", required: true, immutable: true },
+  workspace: { type: mongoose.Schema.Types.ObjectId, ref: "Workspace", default: null, immutable: true },
+  organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, immutable: true },
   professional: { type: mongoose.Schema.Types.ObjectId, ref: "Professional", required: true, immutable: true },
   licenseType: { type: String, required: true, trim: true, maxlength: 120 },
   licenseNumber: { type: String, required: true, trim: true, uppercase: true, maxlength: 100 },
@@ -38,14 +39,31 @@ const licenseSchema = new mongoose.Schema({
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
 }, { timestamps: true });
 
+licenseSchema.pre("validate", function validateTenantOwnership() {
+  if (!this.organization && !this.workspace) {
+    this.invalidate("organization", "An organization or workspace is required.");
+  }
+});
+
 licenseSchema.index({ organization: 1, professional: 1 }, { name: "idx_license_organization_professional" });
 licenseSchema.index({ organization: 1, status: 1, expiryDate: 1 }, { name: "idx_license_organization_status_expiry" });
+licenseSchema.index({ workspace: 1, professional: 1 }, { name: "idx_license_workspace_professional" });
+licenseSchema.index({ workspace: 1, status: 1, expiryDate: 1 }, { name: "idx_license_workspace_status_expiry" });
 licenseSchema.index(
   { organization: 1, jurisdiction: 1, licenseType: 1, licenseNumber: 1 },
   {
     unique: true,
     name: "uniq_license_org_jurisdiction_type_number",
-    partialFilterExpression: { licenseNumber: { $type: "string" } },
+    partialFilterExpression: { organization: { $type: "objectId" }, licenseNumber: { $type: "string" } },
+    collation: { locale: "en", strength: 2 },
+  },
+);
+licenseSchema.index(
+  { workspace: 1, jurisdiction: 1, licenseType: 1, licenseNumber: 1 },
+  {
+    unique: true,
+    name: "uniq_license_workspace_jurisdiction_type_number",
+    partialFilterExpression: { workspace: { $type: "objectId" }, licenseNumber: { $type: "string" } },
     collation: { locale: "en", strength: 2 },
   },
 );

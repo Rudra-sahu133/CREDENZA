@@ -3,7 +3,7 @@ import { requireAuthenticatedUser } from "../../../middleware/require-authentica
 import { AppError } from "../../../utils/app-error.js";
 import { createAuthController } from "../controllers/auth.controller.js";
 
-export function createAuthRouter({ config, oauthClient, userModel }) {
+export function createAuthRouter({ config, oauthClient, userModel, workspaceContextService }) {
   const router = Router();
 
   if (!config.oauthConfigured) {
@@ -18,7 +18,7 @@ export function createAuthRouter({ config, oauthClient, userModel }) {
     return router;
   }
 
-  const controller = createAuthController({ config, oauthClient, userModel });
+  const controller = createAuthController({ config, oauthClient, userModel, workspaceContextService });
   const requireUser = requireAuthenticatedUser(userModel);
 
   router.get("/google", controller.startGoogle);

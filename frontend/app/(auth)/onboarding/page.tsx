@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { createOrganization, fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
+import { switchActiveWorkspace } from "@/services/workspaces";
 import type { CurrentOrganization } from "@/types/organization";
 
 type OnboardingState = "checking" | "create" | "complete" | "error";
@@ -112,6 +113,7 @@ export default function OrganizationOnboardingPage() {
       if (!result.organization || !result.membership) {
         throw new Error("Organization was created but its membership could not be confirmed. Refresh to check its status.");
       }
+      await switchActiveWorkspace(result.organization.id).catch(() => undefined);
       setCurrentState(result);
     } catch (cause) {
       if (cause instanceof OrganizationApiError && cause.code === "SLUG_TAKEN") {

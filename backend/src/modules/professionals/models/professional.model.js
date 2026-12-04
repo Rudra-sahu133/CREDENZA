@@ -1,10 +1,16 @@
 import mongoose from "mongoose";
 
 const professionalSchema = new mongoose.Schema({
+  workspace: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Workspace",
+    default: null,
+    immutable: true,
+  },
   organization: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "Organization",
-    required: true,
+    default: null,
     immutable: true,
   },
   firstName: {
@@ -69,16 +75,34 @@ const professionalSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+professionalSchema.pre("validate", function validateTenantOwnership() {
+  if (!this.organization && !this.workspace) {
+    this.invalidate("organization", "An organization or workspace is required.");
+  }
+});
+
 professionalSchema.index(
   { organization: 1, status: 1 },
   { name: "idx_professional_organization_status" },
+);
+professionalSchema.index(
+  { workspace: 1, status: 1 },
+  { name: "idx_professional_workspace_status" },
 );
 professionalSchema.index(
   { organization: 1, employeeId: 1 },
   {
     unique: true,
     name: "uniq_professional_organization_employee_id",
-    partialFilterExpression: { employeeId: { $type: "string" } },
+    partialFilterExpression: { organization: { $type: "objectId" }, employeeId: { $type: "string" } },
+  },
+);
+professionalSchema.index(
+  { workspace: 1, employeeId: 1 },
+  {
+    unique: true,
+    name: "uniq_professional_workspace_employee_id",
+    partialFilterExpression: { workspace: { $type: "objectId" }, employeeId: { $type: "string" } },
   },
 );
 

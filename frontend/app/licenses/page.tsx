@@ -9,10 +9,10 @@ import { LicenseDetails } from "@/components/licenses/license-details";
 import { LicenseForm } from "@/components/licenses/license-form";
 import { displayUtcDate, ExpiryBadge, LicenseStatusBadge } from "@/components/licenses/license-badges";
 import { useAuth } from "@/hooks/use-auth";
-import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
+import { fetchCurrentWorkspace, isStaleWorkspaceError, WorkspaceApiError } from "@/services/workspaces";
 import { archiveLicense, createLicense, getLicense, LicenseApiError, listActiveProfessionalOptions, listLicenses, renewLicense, updateLicense } from "@/services/licenses";
 import type { ActiveProfessionalOption, License, LicenseExpiryState, LicenseInput, LicenseSortField, LicenseStatusFilter } from "@/types/license";
-import type { OrganizationRole } from "@/types/team";
+import type { WorkspaceContextRole, WorkspaceType } from "@/types/workspace";
 
 const PAGE_SIZE = 20;
 type DialogState = { kind: "create" } | { kind: "edit"; license: License } | { kind: "details"; license: License } | { kind: "renew"; license: License } | { kind: "archive"; license: License } | null;
@@ -39,7 +39,8 @@ export default function LicensesPage() {
   const router = useRouter();
   const [contextLoading, setContextLoading] = useState(true);
   const [organizationName, setOrganizationName] = useState("");
-  const [role, setRole] = useState<OrganizationRole | null>(null);
+  const [workspaceType, setWorkspaceType] = useState<WorkspaceType | null>(null);
+  const [role, setRole] = useState<WorkspaceContextRole | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [licenses, setLicenses] = useState<License[]>([]);
   const [professionals, setProfessionals] = useState<ActiveProfessionalOption[]>([]);
@@ -72,24 +73,24 @@ export default function LicensesPage() {
     if (auth.status === "unauthenticated") { router.replace("/login"); return; }
     if (auth.status !== "authenticated") return;
     let active = true;
-    void fetchCurrentOrganization().then((current) => {
+    void fetchCurrentWorkspace().then((current) => {
       if (!active) return;
-      if (!current.organization || !current.membership) { router.replace("/onboarding"); return; }
-      setOrganizationName(current.organization.name);
-      setRole(current.membership.role as OrganizationRole);
+      setOrganizationName(current.workspace.name);
+      setWorkspaceType(current.workspace.type);
+      setRole(current.contextRole);
       setContextError(null);
     }).catch((cause: unknown) => {
       if (!active) return;
-      if (cause instanceof OrganizationApiError && cause.status === 401) router.replace("/login");
-      else if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) router.replace("/organizations/select");
-      else setContextError(cause instanceof Error ? cause.message : "Unable to verify organization access.");
+      if (cause instanceof WorkspaceApiError && cause.status === 401) router.replace("/login");
+      else if (isStaleWorkspaceError(cause)) router.replace("/organizations/select");
+      else setContextError(cause instanceof Error ? cause.message : "Unable to verify workspace access.");
     }).finally(() => { if (active) setContextLoading(false); });
     return () => { active = false; };
   }, [auth.status, router]);
 
   const handleAccessError = useCallback((cause: unknown): boolean => {
     if (cause instanceof LicenseApiError && cause.status === 401) { router.replace("/login"); return true; }
-    if (cause instanceof LicenseApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED"].includes(cause.code ?? "")) { router.replace("/organizations/select"); return true; }
+    if (cause instanceof LicenseApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED", "ACTIVE_WORKSPACE_REQUIRED", "WORKSPACE_CONTEXT_STALE", "WORKSPACE_CONTEXT_INVALID", "WORKSPACE_ACCESS_DENIED", "WORKSPACE_NOT_FOUND"].includes(cause.code ?? "")) { router.replace("/organizations/select"); return true; }
     return false;
   }, [router]);
 
@@ -192,15 +193,15 @@ export default function LicensesPage() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }
 
-  const canWrite = role === "ORG_ADMIN" || role === "OPERATIONS";
-  const canArchive = role === "ORG_ADMIN";
+  const canWrite = role === "PERSONAL_OWNER" || role === "ORG_ADMIN" || role === "OPERATIONS";
+  const canArchive = role === "PERSONAL_OWNER" || role === "ORG_ADMIN";
   const pageLoading = auth.status === "loading" || contextLoading || (auth.status === "authenticated" && !role && !contextError);
   const startDialog = async () => { setDialogError(null); setProfessionalOptionsError(null); setProfessionals([]); setDialog({ kind: "create" }); await loadProfessionalOptions(); };
 
   if (auth.status === "error") return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] p-6"><section className="w-full max-w-md rounded-2xl bg-white p-7 shadow-sm"><h1 className="text-lg font-semibold">Sign-in check failed</h1><p role="alert" className="mt-2 text-sm text-slate-600">{auth.error}</p><button type="button" onClick={() => void auth.refresh()} className="mt-5 rounded-xl bg-[#173b70] px-4 py-2.5 text-sm font-semibold text-white">Try again</button></section></main>;
   if (pageLoading) return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] text-sm text-slate-600" role="status">Loading your organization...</main>;
 
-  return <AppShell organizationName={organizationName} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}>
+  return <AppShell organizationName={organizationName} workspaceType={workspaceType} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}>
     <main className="mx-auto max-w-7xl">
       <header className="mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-800">Credentials</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Licenses</h1><p className="mt-2 text-sm text-slate-500">Track professional licenses for {organizationName}.</p></div>{canWrite && <button type="button" onClick={() => void startDialog()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#173b70] px-4 text-sm font-semibold text-white hover:bg-[#10264a]">+ Add license</button>}</header>
       {contextError && <div role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{contextError}</div>}

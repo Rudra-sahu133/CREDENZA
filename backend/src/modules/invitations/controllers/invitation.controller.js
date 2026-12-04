@@ -38,5 +38,21 @@ export function createInvitationController(service) {
         return res.status(200).json(result);
       } catch (error) { return next(error); }
     },
+    async listInbox(req, res, next) {
+      try { return res.status(200).json(await service.listInbox({ user: req.authenticatedUser })); }
+      catch (error) { return next(error); }
+    },
+    async acceptInbox(req, res, next) {
+      try {
+        const invitationId = validateObjectId(req.params.invitationId);
+        return res.status(200).json(await service.acceptFromInbox({ user: req.authenticatedUser, invitationId }));
+      } catch (error) { return next(error); }
+    },
+    async rejectInbox(req, res, next) {
+      try {
+        const invitationId = validateObjectId(req.params.invitationId);
+        return res.status(200).json(await service.rejectFromInbox({ user: req.authenticatedUser, invitationId }));
+      } catch (error) { return next(error); }
+    },
   };
 }

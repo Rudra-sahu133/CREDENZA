@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { AppShell } from "@/components/layout/app-shell";
-import { fetchCurrentOrganization } from "@/services/organizations";
+import { fetchCurrentWorkspace, isStaleWorkspaceError, WorkspaceApiError } from "@/services/workspaces";
 import { createInvitation, listInvitations, listMembers, resendInvitation, revokeInvitation, updateMemberRole, updateMemberStatus } from "@/services/team";
 import type { OrganizationInvitation, OrganizationRole, TeamMember } from "@/types/team";
+import type { WorkspaceType } from "@/types/workspace";
 
 const roles: OrganizationRole[] = ["ORG_ADMIN", "OPERATIONS", "STAFF"];
 
 export default function TeamPage() {
   const auth = useAuth();
+  const router = useRouter();
+  const [workspaceType, setWorkspaceType] = useState<WorkspaceType | null>(null);
   const [organizationName, setOrganizationName] = useState("");
   const [currentRole, setCurrentRole] = useState<OrganizationRole | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -25,8 +29,9 @@ export default function TeamPage() {
 
   const load = useCallback(async () => {
     try {
-      const current = await fetchCurrentOrganization();
-      if (!current.organization || !current.membership) {
+      const current = await fetchCurrentWorkspace();
+      setWorkspaceType(current.workspace.type);
+      if (current.workspace.type !== "ORGANIZATION" || !current.organization || !current.membership) {
         setOrganizationName("");
         setCurrentRole(null);
         setMembers([]);
@@ -43,11 +48,19 @@ export default function TeamPage() {
         setInvitations(invitationsResult.invitations);
       } else setInvitations([]);
     } catch (cause) {
+      if (cause instanceof WorkspaceApiError && cause.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (isStaleWorkspaceError(cause)) {
+        router.replace("/organizations/select");
+        return;
+      }
       setError(cause instanceof Error ? cause.message : "Unable to load organization team.");
     } finally {
       setHasLoaded(true);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (auth.status !== "authenticated") return;
@@ -84,16 +97,31 @@ export default function TeamPage() {
   if (auth.status !== "authenticated") return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] p-6"><Link className="rounded-xl bg-[#173b70] px-5 py-3 text-white" href="/login">Sign in to manage your team</Link></main>;
 
   return (
-    <AppShell organizationName={organizationName || "Your organization"} userName={auth.user?.name ?? "Account"} role={currentRole ?? "Member"} onSignOut={auth.signOut}>
+    <AppShell
+      organizationName={organizationName || (workspaceType === "PERSONAL" ? "Personal Workspace" : "Your organization")}
+      workspaceType={workspaceType}
+      userName={auth.user?.name ?? "Account"}
+      role={currentRole ?? (workspaceType === "PERSONAL" ? "PERSONAL_OWNER" : "Member")}
+      onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}
+    >
     <main className="mx-auto max-w-6xl text-slate-900">
       <div className="mx-auto max-w-6xl">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div><h1 className="text-3xl font-semibold">Team management</h1><p className="mt-1 text-sm text-slate-500">{organizationName || "Your organization"}</p></div>
+          <div><h1 className="text-3xl font-semibold">Team management</h1><p className="mt-1 text-sm text-slate-500">{organizationName || "Organization-only administration"}</p></div>
         </header>
 
         {error && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
         {message && <p role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</p>}
-        {!organizationName ? (
+        {workspaceType === "PERSONAL" ? (
+          <section className="rounded-2xl border border-white bg-white p-7 shadow-sm">
+            <h2 className="text-xl font-semibold">Organization Workspace required</h2>
+            <p className="mt-2 text-sm text-slate-600">Team and invitation administration are only available in an Organization Workspace. Switch to an Organization Workspace or create one to manage team members.</p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link href="/organizations/select" className="inline-flex rounded-xl bg-[#173b70] px-4 py-3 text-sm font-semibold text-white">Choose workspace</Link>
+              <Link href="/dashboard" className="inline-flex rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700">Back to overview</Link>
+            </div>
+          </section>
+        ) : !organizationName ? (
           <section className="rounded-2xl border border-white bg-white p-7 shadow-sm"><h2 className="text-xl font-semibold">No active organization</h2><p className="mt-2 text-sm text-slate-600">Create an organization before managing a team.</p><Link href="/onboarding" className="mt-5 inline-flex rounded-xl bg-[#173b70] px-4 py-3 text-sm font-semibold text-white">Organization onboarding</Link></section>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">

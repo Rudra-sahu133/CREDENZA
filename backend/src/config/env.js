@@ -25,6 +25,8 @@ const smtpPort = Number(process.env.SMTP_PORT ?? 587);
 const smtpSecureValue = process.env.SMTP_SECURE?.trim().toLowerCase() || (smtpPort === 465 ? "true" : "false");
 const smtpUser = process.env.SMTP_USER ?? "";
 const smtpPassword = process.env.SMTP_PASSWORD ?? "";
+const workspaceProvisioningEnabledValue = process.env.WORKSPACE_PROVISIONING_ENABLED?.trim().toLowerCase() ?? "false";
+const workspaceIndexesReadyValue = process.env.WORKSPACE_INDEXES_READY?.trim().toLowerCase() ?? "false";
 
 const errors = [];
 function parseOrigin(value, name) {
@@ -85,6 +87,8 @@ if (invitationEmailMode === "smtp") {
   if (!invitationEmailFromValue) errors.push("INVITATION_EMAIL_FROM is required when INVITATION_EMAIL_MODE=smtp.");
 }
 if (!["true", "false"].includes(smtpSecureValue)) errors.push("SMTP_SECURE must be true or false.");
+if (!["true", "false"].includes(workspaceProvisioningEnabledValue)) errors.push("WORKSPACE_PROVISIONING_ENABLED must be true or false.");
+if (!["true", "false"].includes(workspaceIndexesReadyValue)) errors.push("WORKSPACE_INDEXES_READY must be true or false.");
 if (invitationEmailFrom.length > 320 || /[\r\n]/.test(invitationEmailFrom)) {
   errors.push("INVITATION_EMAIL_FROM must be a single-line address of 320 characters or fewer.");
 }
@@ -125,6 +129,8 @@ export const env = Object.freeze({
     user: smtpUser,
     password: smtpPassword,
   },
+  workspaceProvisioningEnabled: workspaceProvisioningEnabledValue === "true",
+  workspaceIndexesReady: workspaceIndexesReadyValue === "true",
   oauthConfigured: missingOAuthConfiguration.length === 0,
   missingOAuthConfiguration,
 });

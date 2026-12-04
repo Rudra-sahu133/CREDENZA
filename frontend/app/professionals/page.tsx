@@ -8,10 +8,10 @@ import { ProfessionalDetails } from "@/components/professionals/professional-det
 import { ProfessionalForm } from "@/components/professionals/professional-form";
 import { ProfessionalStatusBadge } from "@/components/professionals/professional-status-badge";
 import { useAuth } from "@/hooks/use-auth";
-import { fetchCurrentOrganization, OrganizationApiError } from "@/services/organizations";
+import { fetchCurrentWorkspace, isStaleWorkspaceError, WorkspaceApiError } from "@/services/workspaces";
 import { archiveProfessional, createProfessional, getProfessional, listProfessionals, ProfessionalApiError, restoreProfessional, updateProfessional } from "@/services/professionals";
-import type { OrganizationRole } from "@/types/team";
-import type { Profession, Professional, ProfessionalInput, ProfessionalRole, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
+import type { WorkspaceContextRole, WorkspaceType } from "@/types/workspace";
+import type { Profession, Professional, ProfessionalInput, ProfessionalSortField, ProfessionalStatusFilter } from "@/types/professional";
 
 const PAGE_SIZE = 20;
 type DialogState =
@@ -38,7 +38,8 @@ export default function ProfessionalsPage() {
   const router = useRouter();
   const [contextLoading, setContextLoading] = useState(true);
   const [organizationName, setOrganizationName] = useState("");
-  const [role, setRole] = useState<ProfessionalRole | null>(null);
+  const [workspaceType, setWorkspaceType] = useState<WorkspaceType | null>(null);
+  const [role, setRole] = useState<WorkspaceContextRole | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
 
   const [professionals, setProfessionals] = useState<Professional[]>([]);
@@ -71,20 +72,17 @@ export default function ProfessionalsPage() {
     let active = true;
     void Promise.resolve().then(async () => {
       try {
-        const current = await fetchCurrentOrganization();
+        const current = await fetchCurrentWorkspace();
         if (!active) return;
-        if (!current.organization || !current.membership) {
-          router.replace("/onboarding");
-          return;
-        }
-        setOrganizationName(current.organization.name);
-        setRole(current.membership.role as OrganizationRole);
+        setOrganizationName(current.workspace.name);
+        setWorkspaceType(current.workspace.type);
+        setRole(current.contextRole);
         setContextError(null);
       } catch (cause) {
         if (!active) return;
-        if (cause instanceof OrganizationApiError && cause.status === 401) router.replace("/login");
-        else if (cause instanceof OrganizationApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_INACTIVE"].includes(cause.code ?? "")) router.replace("/organizations/select");
-        else setContextError(cause instanceof Error ? cause.message : "Unable to verify organization access.");
+        if (cause instanceof WorkspaceApiError && cause.status === 401) router.replace("/login");
+        else if (isStaleWorkspaceError(cause)) router.replace("/organizations/select");
+        else setContextError(cause instanceof Error ? cause.message : "Unable to verify workspace access.");
       } finally {
         if (active) setContextLoading(false);
       }
@@ -98,8 +96,8 @@ export default function ProfessionalsPage() {
       router.replace("/login");
       return true;
     }
-    if (cause instanceof ProfessionalApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED"].includes(cause.code ?? "")) {
-      setListError("Your organization access is no longer active. Choose an available organization to continue.");
+    if (cause instanceof ProfessionalApiError && ["ACTIVE_ORGANIZATION_REQUIRED", "ORGANIZATION_ACCESS_DENIED", "ORGANIZATION_MEMBERSHIP_REQUIRED", "ACTIVE_WORKSPACE_REQUIRED", "WORKSPACE_CONTEXT_STALE", "WORKSPACE_CONTEXT_INVALID", "WORKSPACE_ACCESS_DENIED", "WORKSPACE_NOT_FOUND"].includes(cause.code ?? "")) {
+      setListError("Your workspace access needs attention. Choose an available workspace to continue.");
       router.replace("/organizations/select");
       return true;
     }
@@ -211,8 +209,8 @@ export default function ProfessionalsPage() {
     setNotice(null);
   }
 
-  const canWrite = role === "ORG_ADMIN" || role === "OPERATIONS";
-  const canArchive = role === "ORG_ADMIN";
+  const canWrite = role === "PERSONAL_OWNER" || role === "ORG_ADMIN" || role === "OPERATIONS";
+  const canArchive = role === "PERSONAL_OWNER" || role === "ORG_ADMIN";
   const pageLoading = auth.status === "loading" || contextLoading || (auth.status === "authenticated" && !role && !contextError);
 
   if (auth.status === "error") {
@@ -221,7 +219,7 @@ export default function ProfessionalsPage() {
   if (pageLoading) return <main className="grid min-h-screen place-items-center bg-[#f4f7fb] text-sm text-slate-600" role="status">Loading your organization...</main>;
 
   return (
-    <AppShell organizationName={organizationName} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}>
+    <AppShell organizationName={organizationName} workspaceType={workspaceType} userName={auth.user?.name ?? "Account"} role={role ?? "Member"} onSignOut={async () => { await auth.signOut(); router.replace("/login"); }}>
       <main className="mx-auto max-w-7xl">
         <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-800">Directory</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Professionals</h1><p className="mt-2 text-sm text-slate-500">Manage professionals for {organizationName}.</p></div>

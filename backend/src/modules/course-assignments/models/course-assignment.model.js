@@ -8,7 +8,8 @@ function utcDateOnly(value) {
 }
 
 const assignmentSchema = new mongoose.Schema({
-  organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", required: true, immutable: true },
+  workspace: { type: mongoose.Schema.Types.ObjectId, ref: "Workspace", default: null, immutable: true },
+  organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, immutable: true },
   course: { type: mongoose.Schema.Types.ObjectId, ref: "Course", required: true, immutable: true },
   professional: { type: mongoose.Schema.Types.ObjectId, ref: "Professional", required: true, immutable: true },
   status: { type: String, enum: ["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"], required: true, default: "NOT_STARTED" },
@@ -24,13 +25,17 @@ const assignmentSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 assignmentSchema.pre("validate", function validateOpenState() {
+  if (!this.organization && !this.workspace) this.invalidate("organization", "An organization or workspace is required.");
   const expectedOpen = ["NOT_STARTED", "IN_PROGRESS"].includes(this.status);
   if (this.isOpen !== expectedOpen) this.invalidate("isOpen", "Only not-started and in-progress assignments can remain open.");
 });
 
 assignmentSchema.index({ organization: 1, professional: 1, status: 1, assignedAt: -1 }, { name: "idx_course_assignment_org_professional_status_date" });
 assignmentSchema.index({ organization: 1, course: 1, status: 1, assignedAt: -1 }, { name: "idx_course_assignment_org_course_status_date" });
-assignmentSchema.index({ organization: 1, course: 1, professional: 1 }, { unique: true, name: "uniq_open_course_assignment", partialFilterExpression: { isOpen: true } });
+assignmentSchema.index({ workspace: 1, professional: 1, status: 1, assignedAt: -1 }, { name: "idx_course_assignment_workspace_professional_status_date" });
+assignmentSchema.index({ workspace: 1, course: 1, status: 1, assignedAt: -1 }, { name: "idx_course_assignment_workspace_course_status_date" });
+assignmentSchema.index({ organization: 1, course: 1, professional: 1 }, { unique: true, name: "uniq_open_course_assignment", partialFilterExpression: { organization: { $type: "objectId" }, isOpen: true } });
+assignmentSchema.index({ workspace: 1, course: 1, professional: 1 }, { unique: true, name: "uniq_open_workspace_course_assignment", partialFilterExpression: { workspace: { $type: "objectId" }, isOpen: true } });
 
 const CourseAssignment = mongoose.models.CourseAssignment || mongoose.model("CourseAssignment", assignmentSchema);
 export default CourseAssignment;

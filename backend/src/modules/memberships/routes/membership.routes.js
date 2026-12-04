@@ -5,11 +5,11 @@ import { requireFrontendOrigin } from "../../../middleware/require-frontend-orig
 import { createMembershipController } from "../controllers/membership.controller.js";
 import { createMembershipService } from "../services/membership.service.js";
 
-export function createMembershipRouter({ config, userModel, organizationModel, membershipModel }) {
+export function createMembershipRouter({ config, userModel, organizationModel, membershipModel, workspaceContextService }) {
   const router = Router();
   const authenticated = requireAuthenticatedUser(userModel);
   const sameOrigin = requireFrontendOrigin(config.frontendUrl);
-  const organizationMember = requireOrganizationMembership({ membershipModel, organizationModel });
+  const organizationMember = requireOrganizationMembership({ membershipModel, organizationModel, workspaceContextService });
   const controller = createMembershipController(createMembershipService({ membershipModel, organizationModel }));
 
   router.use(authenticated, sameOrigin, organizationMember);

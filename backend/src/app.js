@@ -26,6 +26,15 @@ import CourseAssignment from "./modules/course-assignments/models/course-assignm
 import { createCourseAssignmentRouter } from "./modules/course-assignments/routes/course-assignment.routes.js";
 import { createApiRateLimiters } from "./middleware/api-rate-limit.js";
 import { OAuth2Client } from "google-auth-library";
+import Workspace from "./modules/workspaces/models/workspace.model.js";
+import { createWorkspaceService } from "./modules/workspaces/services/workspace.service.js";
+import { createWorkspaceAccessService } from "./modules/workspaces/services/workspace-access.service.js";
+import {
+  createWorkspaceContextService,
+  createWorkspaceProvisioningReadiness,
+} from "./modules/workspaces/services/workspace-context.service.js";
+import { createWorkspaceApiService } from "./modules/workspaces/services/workspace-api.service.js";
+import { createWorkspaceRouter } from "./modules/workspaces/routes/workspace.routes.js";
 
 export function createApp({
   config = env,
@@ -33,6 +42,7 @@ export function createApp({
   userModel = User,
   organizationModel = Organization,
   membershipModel = Membership,
+  workspaceModel = Workspace,
   professionalModel = Professional,
   licenseModel = License,
   certificateModel = Certificate,
@@ -58,6 +68,28 @@ export function createApp({
   app.post("/api/invitations/accept", rateLimiters.writeFailures);
   app.post("/api/organizations", rateLimiters.writeFailures);
 
+  const workspaceProvisioningService = createWorkspaceService({ workspaceModel, userModel, organizationModel });
+  const workspaceAccessService = createWorkspaceAccessService({ workspaceModel, organizationModel, membershipModel });
+  const workspaceProvisioningReadiness = createWorkspaceProvisioningReadiness({
+    nodeEnv: config.nodeEnv,
+    workspaceProvisioningEnabled: config.workspaceProvisioningEnabled,
+    workspaceIndexesReady: config.workspaceIndexesReady,
+  });
+  const workspaceContextService = createWorkspaceContextService({
+    workspaceModel,
+    organizationModel,
+    membershipModel,
+    workspaceProvisioningService,
+    workspaceAccessService,
+    provisioningReadiness: workspaceProvisioningReadiness,
+  });
+  const workspaceApiService = createWorkspaceApiService({
+    workspaceModel,
+    organizationModel,
+    membershipModel,
+    workspaceContextService,
+  });
+
   app.get("/api/health", (_req, res) => {
     res.status(200).json({ status: "ok", message: "CREDENZA backend is running" });
   });
@@ -69,12 +101,13 @@ export function createApp({
       redirectUri: config.googleCallbackUrl,
     });
     app.use(configureSession(config, sessionStore));
-    app.use("/api/auth", createAuthRouter({ config, oauthClient: client, userModel }));
+    app.use("/api/auth", createAuthRouter({ config, oauthClient: client, userModel, workspaceContextService }));
   } else {
-    app.use("/api/auth", createAuthRouter({ config, oauthClient, userModel }));
+    app.use("/api/auth", createAuthRouter({ config, oauthClient, userModel, workspaceContextService }));
   }
 
-app.use("/api/organizations", createOrganizationRouter({ config, userModel, organizationModel, membershipModel }));
+  app.use("/api/organizations", createOrganizationRouter({ config, userModel, organizationModel, membershipModel }));
+  app.use("/api/workspaces", createWorkspaceRouter({ config, userModel, workspaceApiService }));
   app.use("/api/invitations", createInvitationRouter({
     config,
     userModel,
@@ -82,13 +115,14 @@ app.use("/api/organizations", createOrganizationRouter({ config, userModel, orga
     membershipModel,
     invitationModel,
     emailService: invitationEmailService ?? createInvitationEmailService(config),
+    workspaceContextService,
   }));
-  app.use("/api/memberships", createMembershipRouter({ config, userModel, organizationModel, membershipModel }));
-  app.use("/api/professionals", createProfessionalRouter({ config, userModel, organizationModel, membershipModel, professionalModel }));
-  app.use("/api/licenses", createLicenseRouter({ config, userModel, organizationModel, membershipModel, licenseModel, professionalModel }));
-  app.use("/api/certificates", createCertificateRouter({ config, userModel, organizationModel, membershipModel, certificateModel, professionalModel }));
-  app.use("/api/courses", createCourseRouter({ config, userModel, organizationModel, membershipModel, courseModel, assignmentModel: courseAssignmentModel }));
-  app.use("/api/course-assignments", createCourseAssignmentRouter({ config, userModel, organizationModel, membershipModel, assignmentModel: courseAssignmentModel, courseModel, professionalModel }));
+  app.use("/api/memberships", createMembershipRouter({ config, userModel, organizationModel, membershipModel, workspaceContextService }));
+  app.use("/api/professionals", createProfessionalRouter({ config, userModel, organizationModel, membershipModel, professionalModel, workspaceContextService }));
+  app.use("/api/licenses", createLicenseRouter({ config, userModel, organizationModel, membershipModel, licenseModel, professionalModel, workspaceContextService }));
+  app.use("/api/certificates", createCertificateRouter({ config, userModel, organizationModel, membershipModel, certificateModel, professionalModel, workspaceContextService }));
+  app.use("/api/courses", createCourseRouter({ config, userModel, organizationModel, membershipModel, courseModel, assignmentModel: courseAssignmentModel, workspaceContextService }));
+  app.use("/api/course-assignments", createCourseAssignmentRouter({ config, userModel, organizationModel, membershipModel, assignmentModel: courseAssignmentModel, courseModel, professionalModel, workspaceContextService }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
