@@ -13,3 +13,38 @@ body {
   background: #f8fafc;
   color: #172033;
 }
+
+@keyframes credenza-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes credenza-glow-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.06);
+  }
+}
+
+.animate-credenza-float {
+  animation: credenza-float 7s ease-in-out infinite;
+}
+
+.animate-credenza-glow {
+  animation: credenza-glow-pulse 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-credenza-float,
+  .animate-credenza-glow {
+    animation: none;
+  }
+}
