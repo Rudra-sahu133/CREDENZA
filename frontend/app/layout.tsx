@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "CREDENZA",
   description: "Professional credentials and compliance management.",
   referrer: "no-referrer",
+  verification: {
+    google: "ZCuYL_vrV5ub-974iWIwFgKnWKzIH710yWcSWgQhaqY",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
