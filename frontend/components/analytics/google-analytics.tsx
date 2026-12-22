@@ -22,9 +22,12 @@ function ensureGtag() {
   return window.gtag;
 }
 
+let signUpEventTracked = false;
+
 export function GoogleAnalytics({ measurementId }: { measurementId: string }) {
   const pathname = usePathname();
   const lastTrackedPath = useRef<string | null>(null);
+  const hasTrackedSignUp = useRef(false);
 
   useEffect(() => {
     if (!measurementId || !pathname) return;
@@ -39,6 +42,27 @@ export function GoogleAnalytics({ measurementId }: { measurementId: string }) {
       page_location: `${window.location.origin}${pathname}`,
     });
   }, [measurementId, pathname]);
+
+  useEffect(() => {
+    if (!measurementId) return;
+
+    function handleSignUp() {
+      if (hasTrackedSignUp.current || signUpEventTracked) return;
+      const gtag = ensureGtag();
+      if (!gtag) return;
+
+      hasTrackedSignUp.current = true;
+      signUpEventTracked = true;
+      gtag("event", "sign_up", {
+        method: "google",
+      });
+    }
+
+    window.addEventListener("credenza:sign_up", handleSignUp);
+    return () => {
+      window.removeEventListener("credenza:sign_up", handleSignUp);
+    };
+  }, [measurementId]);
 
   if (!measurementId) return null;
 

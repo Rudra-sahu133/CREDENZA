@@ -73,7 +73,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
           audience: config.googleClientId,
         });
         const identity = assertVerifiedGoogleIdentity(ticket.getPayload(), transaction.nonce);
-        const user = await googleAuth.findOrCreateUser(identity);
+        const { user, isNewUser } = await googleAuth.findOrCreateUser(identity);
         const userId = String(user._id ?? user.id);
 
         const personalContext = workspaceContextService
@@ -84,12 +84,16 @@ export function createAuthController({ config, oauthClient, userModel, workspace
         await regenerateSession(req.session);
         req.session.userId = userId;
         req.session.csrfToken = createCsrfToken();
+        if (isNewUser) {
+          req.session.justRegistered = true;
+        }
         if (personalContext) {
           try {
             await saveWorkspaceContext(req.session, personalContext);
           } catch (error) {
             delete req.session.userId;
             delete req.session.csrfToken;
+            delete req.session.justRegistered;
             throw error;
           }
         } else {
@@ -105,11 +109,19 @@ export function createAuthController({ config, oauthClient, userModel, workspace
     async me(req, res, next) {
       try {
         const user = req.authenticatedUser;
+        let justRegistered = false;
+        let shouldSaveSession = false;
         if (req.session && typeof req.session.csrfToken !== "string") {
           req.session.csrfToken = createCsrfToken();
-          if (typeof req.session.save === "function") {
-            await saveSession(req.session);
-          }
+          shouldSaveSession = true;
+        }
+        if (req.session?.justRegistered === true) {
+          justRegistered = true;
+          delete req.session.justRegistered;
+          shouldSaveSession = true;
+        }
+        if (shouldSaveSession && typeof req.session?.save === "function") {
+          await saveSession(req.session);
         }
         res.set("Cache-Control", "no-store");
         return res.status(200).json({
@@ -122,6 +134,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
             isSuperAdmin: isSuperAdminUser(user, config),
           },
           csrfToken: req.session?.csrfToken ?? null,
+          justRegistered,
         });
       } catch (error) {
         return next(error);

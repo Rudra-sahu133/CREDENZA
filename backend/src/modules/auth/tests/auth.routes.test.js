@@ -433,3 +433,42 @@ test("logout rejects cross-origin requests", async () => {
     assert.equal(response.status, 403);
   });
 });
+
+test("/api/auth/me exposes and consumes justRegistered once only for newly created users", async () => {
+  for (const updatedExisting of [false, true]) {
+    const oauthClient = fakeOAuthClient();
+    const baseUserModel = fakeUserModel();
+    const userModel = {
+      ...baseUserModel,
+      async findOneAndUpdate() {
+        return { value: baseUserModel.user, lastErrorObject: { updatedExisting } };
+      },
+    };
+    const app = createApp({
+      config: configured,
+      sessionStore: new session.MemoryStore(),
+      oauthClient,
+      userModel,
+      ...fakeWorkspaceModels(),
+    });
+
+    await withServer(app, async (baseUrl) => {
+      const start = await fetch(`${baseUrl}/api/auth/google`, { redirect: "manual" });
+      const stateCookie = cookieFrom(start);
+      const callback = await fetch(
+        `${baseUrl}/api/auth/google/callback?code=test-auth-code&state=${encodeURIComponent(oauthClient.authOptions.state)}`,
+        { headers: { Cookie: stateCookie }, redirect: "manual" },
+      );
+      assert.equal(callback.status, 303);
+      const authCookie = cookieFrom(callback);
+
+      const firstMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: authCookie } });
+      assert.equal(firstMe.status, 200);
+      assert.equal((await firstMe.json()).justRegistered, !updatedExisting);
+
+      const secondMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: authCookie } });
+      assert.equal(secondMe.status, 200);
+      assert.equal((await secondMe.json()).justRegistered, false);
+    });
+  }
+});

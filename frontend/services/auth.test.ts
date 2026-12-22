@@ -141,3 +141,37 @@ test("fetchWithCsrf clears token on 401 and logout clears token", async () => {
     clearCsrfToken();
   }
 });
+
+test("fetchCurrentUser dispatches credenza:sign_up only when justRegistered is true", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  let signUpEvents = 0;
+
+  try {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        dispatchEvent(event: Event) {
+          if (event.type === "credenza:sign_up") signUpEvents += 1;
+          return true;
+        },
+      },
+    });
+
+    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-1", justRegistered: false });
+    await fetchCurrentUser();
+    assert.equal(signUpEvents, 0);
+
+    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-2", justRegistered: true });
+    await fetchCurrentUser();
+    assert.equal(signUpEvents, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: originalWindow });
+    }
+    clearCsrfToken();
+  }
+});

@@ -49,6 +49,9 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     throw new AuthApiError(payload.error || "Unable to check your sign-in status.", response.status);
   }
   csrfTokenMemory = typeof payload.csrfToken === "string" && payload.csrfToken ? payload.csrfToken : null;
+  if (payload.justRegistered === true && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("credenza:sign_up"));
+  }
   return payload.user as AuthUser;
 }
 
