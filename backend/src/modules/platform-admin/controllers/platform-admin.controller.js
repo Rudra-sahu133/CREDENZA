@@ -1,4 +1,5 @@
 import {
+  validateAcquisitionQuery,
   validateActivityQuery,
   validateOrganizationListQuery,
   validatePlatformId,
@@ -13,6 +14,10 @@ export function createPlatformAdminController(service) {
     },
     async reports(_req, res, next) {
       try { return res.status(200).json(await service.getReports()); }
+      catch (error) { return next(error); }
+    },
+    async acquisition(req, res, next) {
+      try { return res.status(200).json(await service.getDailyAcquisition(validateAcquisitionQuery(req.query))); }
       catch (error) { return next(error); }
     },
     async listOrganizations(req, res, next) {

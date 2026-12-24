@@ -45,6 +45,7 @@ export function createPlatformAdminRouter({
   router.use(requireAuthenticatedUser(userModel), requireSuperAdmin(config), logSuperAdminAccess);
   router.get("/overview", controller.overview);
   router.get("/reports", controller.reports);
+  router.get("/reports/acquisition", controller.acquisition);
   router.get("/organizations", controller.listOrganizations);
   router.get("/organizations/:organizationId", controller.getOrganization);
   router.get("/users", controller.listUsers);

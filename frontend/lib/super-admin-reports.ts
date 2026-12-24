@@ -1,4 +1,4 @@
-import type { PlatformReports } from "@/types/super-admin";
+import type { PlatformDailyAcquisition, PlatformReports } from "@/types/super-admin";
 
 function csvCell(value: string | number): string {
   const text = String(value);
@@ -56,4 +56,19 @@ export function buildPlatformReportCsv(reports: PlatformReports): string {
     "Category,Metric,Value",
     ...rows.map(([category, metric, value]) => `${csvCell(category)},${csvCell(metric)},${csvCell(value)}`),
   ].join("\n");
+}
+
+export function buildDailyAcquisitionCsv(acquisition: PlatformDailyAcquisition): string {
+  const header = "Date (UTC),New Users,Previous Day Users,Users Change,New Organizations,Previous Day Organizations,Organizations Change,Total";
+  const rows = acquisition.series.map((point) => [
+    csvCell(point.date),
+    csvCell(point.users),
+    csvCell(point.previousDayUsers),
+    csvCell(point.usersDelta),
+    csvCell(point.organizations),
+    csvCell(point.previousDayOrganizations),
+    csvCell(point.organizationsDelta),
+    csvCell(point.total),
+  ].join(","));
+  return [header, ...rows].join("\n");
 }

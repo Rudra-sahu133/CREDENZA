@@ -159,3 +159,31 @@ export type PlatformReports = {
     acceptanceRate: number;
   };
 };
+
+export type PlatformDailyAcquisitionPoint = {
+  date: string;
+  users: number;
+  organizations: number;
+  total: number;
+  previousDayUsers: number;
+  usersDelta: number;
+  previousDayOrganizations: number;
+  organizationsDelta: number;
+};
+
+export type PlatformDailyAcquisition = {
+  generatedAt: string;
+  source: "DATABASE_TIMESTAMPS";
+  days: 7 | 30;
+  totals: {
+    users: number;
+    organizations: number;
+    todayUsers: number;
+    previousDayUsers: number;
+    usersDayOverDayDelta: number;
+    todayOrganizations: number;
+    previousDayOrganizations: number;
+    organizationsDayOverDayDelta: number;
+  };
+  series: PlatformDailyAcquisitionPoint[];
+};

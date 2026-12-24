@@ -1,6 +1,7 @@
 import { getApiBaseUrl } from "@/services/auth";
 import type {
   PlatformActivityEvent,
+  PlatformDailyAcquisition,
   PlatformOrganizationDetail,
   PlatformOrganizationItem,
   PlatformOverview,
@@ -45,6 +46,9 @@ export const fetchPlatformOverview = (signal?: AbortSignal) =>
 
 export const fetchPlatformReports = (signal?: AbortSignal) =>
   getJson<PlatformReports>("/api/super-admin/reports", signal);
+
+export const fetchPlatformDailyAcquisition = (days: 7 | 30 = 30, signal?: AbortSignal) =>
+  getJson<PlatformDailyAcquisition>(`/api/super-admin/reports/acquisition?days=${days}`, signal);
 
 export const fetchPlatformOrganizations = (
   params: { page?: number; limit?: number; q?: string; status?: string },

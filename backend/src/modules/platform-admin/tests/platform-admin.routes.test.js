@@ -143,7 +143,7 @@ test("super-admin endpoints deny unauthenticated, non-allowlisted, and unverifie
 
   const nonAdmin = makeHarness({ sessionUserId: USER_MULTI_ORG });
   await withServer(nonAdmin.wrapper, async (baseUrl) => {
-    for (const path of ["/overview", "/reports", "/organizations", `/organizations/${ORG_1}`, "/users", `/users/${USER_MULTI_ORG}`, "/activity"]) {
+    for (const path of ["/overview", "/reports", "/reports/acquisition", "/organizations", `/organizations/${ORG_1}`, "/users", `/users/${USER_MULTI_ORG}`, "/activity"]) {
       const res = await fetch(`${baseUrl}/api/super-admin${path}`, {
         headers: { "X-Role": "SUPER_ADMIN" },
       });
@@ -333,4 +333,72 @@ test("super-admin reports compute growth, workspace, compliance, expiry, trainin
     courses: { total: 0, active: 0, inactive: 0 },
     assignments: { total: 0, notStarted: 0, inProgress: 0, completed: 0, cancelled: 0, completionRate: 0 },
   });
+});
+
+test("super-admin daily acquisition reports compute UTC daily buckets, previous-day deltas, and date-range validation", async () => {
+  const harness = makeHarness();
+  await withServer(harness.wrapper, async (baseUrl) => {
+    const invalidRange = await fetch(`${baseUrl}/api/super-admin/reports/acquisition?days=14`);
+    assert.equal(invalidRange.status, 400);
+    assert.equal((await invalidRange.json()).code, "INVALID_QUERY");
+
+    const sevenDayRes = await fetch(`${baseUrl}/api/super-admin/reports/acquisition?days=7`);
+    assert.equal(sevenDayRes.status, 200);
+    const sevenDayBody = await sevenDayRes.json();
+    assert.equal(sevenDayBody.source, "DATABASE_TIMESTAMPS");
+    assert.equal(sevenDayBody.days, 7);
+    assert.equal(sevenDayBody.series.length, 7);
+  });
+
+  const fixedNow = new Date("2026-06-15T15:30:00.000Z");
+  let aggregateCalls = 0;
+  const aggModel = (buckets) => ({
+    async aggregate(pipeline) {
+      aggregateCalls += 1;
+      assert.ok(pipeline[0].$match.createdAt.$gte instanceof Date);
+      assert.equal(pipeline[1].$group._id.$dateToString.timezone, "UTC");
+      return Object.entries(buckets).map(([date, count]) => ({ _id: date, count }));
+    },
+  });
+
+  const service = createPlatformAdminService({
+    userModel: aggModel({
+      "2026-06-08": 3,
+      "2026-06-09": 5,
+      "2026-06-14": 2,
+      "2026-06-15": 4,
+    }),
+    organizationModel: aggModel({
+      "2026-06-08": 1,
+      "2026-06-14": 3,
+      "2026-06-15": 1,
+    }),
+    membershipModel: makeQueryModel([]),
+    workspaceModel: makeQueryModel([]),
+    invitationModel: makeQueryModel([]),
+    now: () => fixedNow,
+  });
+
+  const acquisition = await service.getDailyAcquisition({ days: 7 });
+  assert.equal(aggregateCalls, 2);
+  assert.equal(acquisition.series.length, 7);
+  assert.equal(acquisition.series[0].date, "2026-06-09");
+  assert.equal(acquisition.series[0].users, 5);
+  assert.equal(acquisition.series[0].previousDayUsers, 3);
+  assert.equal(acquisition.series[0].usersDelta, 2);
+  assert.equal(acquisition.series[0].organizations, 0);
+  assert.equal(acquisition.series[0].previousDayOrganizations, 1);
+  assert.equal(acquisition.series[0].organizationsDelta, -1);
+
+  assert.deepEqual(acquisition.totals, {
+    users: 11,
+    organizations: 4,
+    todayUsers: 4,
+    previousDayUsers: 2,
+    usersDayOverDayDelta: 2,
+    todayOrganizations: 1,
+    previousDayOrganizations: 3,
+    organizationsDayOverDayDelta: -2,
+  });
+  assert.equal(JSON.stringify(acquisition).includes("@"), false);
 });

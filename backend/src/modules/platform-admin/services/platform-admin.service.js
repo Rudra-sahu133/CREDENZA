@@ -8,6 +8,38 @@ function idText(value) {
   return value == null ? "" : String(value._id ?? value.id ?? value);
 }
 
+function utcDayStart(date) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function formatUtcDay(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+async function countByUtcDay(model, sinceDate) {
+  if (typeof model.aggregate === "function") {
+    const rows = await model.aggregate([
+      { $match: { createdAt: { $gte: sinceDate } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "UTC" } },
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+    return new Map(rows.map((row) => [String(row._id), Number(row.count) || 0]));
+  }
+
+  const docs = await model.find({ createdAt: { $gte: sinceDate } });
+  const counts = new Map();
+  for (const doc of docs) {
+    if (!doc?.createdAt) continue;
+    const key = formatUtcDay(new Date(doc.createdAt));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function safeUser(user) {
   if (!user) return null;
   return {
@@ -469,6 +501,74 @@ export function createPlatformAdminService({
           revoked: invRevoked,
           acceptanceRate,
         },
+      };
+    },
+
+    async getDailyAcquisition({ days = 30 } = {}) {
+      const currentTime = now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const todayUtc = utcDayStart(currentTime);
+      const queryStartUtc = new Date(todayUtc.getTime() - days * dayMs);
+
+      const [userCounts, orgCounts] = await Promise.all([
+        countByUtcDay(userModel, queryStartUtc),
+        countByUtcDay(organizationModel, queryStartUtc),
+      ]);
+
+      const series = [];
+      let totalUsers = 0;
+      let totalOrganizations = 0;
+
+      for (let offset = days - 1; offset >= 0; offset -= 1) {
+        const dayDate = new Date(todayUtc.getTime() - offset * dayMs);
+        const prevDate = new Date(dayDate.getTime() - dayMs);
+        const dateKey = formatUtcDay(dayDate);
+        const prevKey = formatUtcDay(prevDate);
+
+        const users = userCounts.get(dateKey) ?? 0;
+        const organizations = orgCounts.get(dateKey) ?? 0;
+        const previousDayUsers = userCounts.get(prevKey) ?? 0;
+        const previousDayOrganizations = orgCounts.get(prevKey) ?? 0;
+
+        totalUsers += users;
+        totalOrganizations += organizations;
+
+        series.push({
+          date: dateKey,
+          users,
+          organizations,
+          total: users + organizations,
+          previousDayUsers,
+          usersDelta: users - previousDayUsers,
+          previousDayOrganizations,
+          organizationsDelta: organizations - previousDayOrganizations,
+        });
+      }
+
+      const todayPoint = series[series.length - 1] ?? {
+        users: 0,
+        previousDayUsers: 0,
+        usersDelta: 0,
+        organizations: 0,
+        previousDayOrganizations: 0,
+        organizationsDelta: 0,
+      };
+
+      return {
+        generatedAt: currentTime.toISOString(),
+        source: "DATABASE_TIMESTAMPS",
+        days,
+        totals: {
+          users: totalUsers,
+          organizations: totalOrganizations,
+          todayUsers: todayPoint.users,
+          previousDayUsers: todayPoint.previousDayUsers,
+          usersDayOverDayDelta: todayPoint.usersDelta,
+          todayOrganizations: todayPoint.organizations,
+          previousDayOrganizations: todayPoint.previousDayOrganizations,
+          organizationsDayOverDayDelta: todayPoint.organizationsDelta,
+        },
+        series,
       };
     },
   };

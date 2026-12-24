@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { PlatformReports } from "../types/super-admin.ts";
+import type { PlatformDailyAcquisition, PlatformReports } from "../types/super-admin.ts";
 
-const { buildPlatformReportCsv } =
+const { buildDailyAcquisitionCsv, buildPlatformReportCsv } =
   (await import(new URL("./super-admin-reports.ts", import.meta.url).href)) as typeof import("./super-admin-reports");
 
 test("buildPlatformReportCsv exports aggregate platform metrics without PII", () => {
@@ -35,4 +35,53 @@ test("buildPlatformReportCsv exports aggregate platform metrics without PII", ()
   assert.ok(lines.some((line) => line === "Training,Assignment Completion Rate (%),42.9"));
   assert.ok(lines.some((line) => line === "Invitations,Acceptance Rate (%),44.4"));
   assert.equal(lines.length, 44);
+});
+
+test("buildDailyAcquisitionCsv exports UTC daily acquisition rows and deltas without PII", () => {
+  const sample: PlatformDailyAcquisition = {
+    generatedAt: "2026-06-15T12:00:00.000Z",
+    source: "DATABASE_TIMESTAMPS",
+    days: 7,
+    totals: {
+      users: 7,
+      organizations: 3,
+      todayUsers: 4,
+      previousDayUsers: 3,
+      usersDayOverDayDelta: 1,
+      todayOrganizations: 2,
+      previousDayOrganizations: 1,
+      organizationsDayOverDayDelta: 1,
+    },
+    series: [
+      {
+        date: "2026-06-14",
+        users: 3,
+        organizations: 1,
+        total: 4,
+        previousDayUsers: 0,
+        usersDelta: 3,
+        previousDayOrganizations: 0,
+        organizationsDelta: 1,
+      },
+      {
+        date: "2026-06-15",
+        users: 4,
+        organizations: 2,
+        total: 6,
+        previousDayUsers: 3,
+        usersDelta: 1,
+        previousDayOrganizations: 1,
+        organizationsDelta: 1,
+      },
+    ],
+  };
+
+  const csv = buildDailyAcquisitionCsv(sample);
+  const lines = csv.split("\n");
+  assert.equal(
+    lines[0],
+    "Date (UTC),New Users,Previous Day Users,Users Change,New Organizations,Previous Day Organizations,Organizations Change,Total",
+  );
+  assert.equal(lines[1], "2026-06-14,3,0,3,1,0,1,4");
+  assert.equal(lines[2], "2026-06-15,4,3,1,2,1,1,6");
 });

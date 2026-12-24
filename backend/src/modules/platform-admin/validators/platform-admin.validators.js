@@ -41,3 +41,12 @@ export function validateActivityQuery(query = {}) {
   const limit = parsePositiveInt(query.limit, 20, 50, "limit");
   return { limit };
 }
+
+export function validateAcquisitionQuery(query = {}) {
+  if (query.days === undefined || query.days === "") return { days: 30 };
+  const parsed = Number(query.days);
+  if (parsed !== 7 && parsed !== 30) {
+    throw new AppError(400, "days must be 7 or 30.", "INVALID_QUERY");
+  }
+  return { days: parsed };
+}
