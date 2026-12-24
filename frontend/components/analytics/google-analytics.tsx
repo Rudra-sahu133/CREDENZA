@@ -23,11 +23,13 @@ function ensureGtag() {
 }
 
 let signUpEventTracked = false;
+let loginEventTracked = false;
 
 export function GoogleAnalytics({ measurementId }: { measurementId: string }) {
   const pathname = usePathname();
   const lastTrackedPath = useRef<string | null>(null);
   const hasTrackedSignUp = useRef(false);
+  const hasTrackedLogin = useRef(false);
 
   useEffect(() => {
     if (!measurementId || !pathname) return;
@@ -58,9 +60,34 @@ export function GoogleAnalytics({ measurementId }: { measurementId: string }) {
       });
     }
 
+    function handleLogin() {
+      if (hasTrackedLogin.current || loginEventTracked) return;
+      const gtag = ensureGtag();
+      if (!gtag) return;
+
+      hasTrackedLogin.current = true;
+      loginEventTracked = true;
+      gtag("event", "login", {
+        method: "google",
+      });
+    }
+
+    function handleAnalyticsEvent(event: Event) {
+      const detail = (event as CustomEvent<{ name?: string; params?: Record<string, string | boolean | number> }>).detail;
+      if (!detail?.name) return;
+      const gtag = ensureGtag();
+      if (!gtag) return;
+
+      gtag("event", detail.name, detail.params ?? {});
+    }
+
     window.addEventListener("credenza:sign_up", handleSignUp);
+    window.addEventListener("credenza:login", handleLogin);
+    window.addEventListener("credenza:analytics", handleAnalyticsEvent);
     return () => {
       window.removeEventListener("credenza:sign_up", handleSignUp);
+      window.removeEventListener("credenza:login", handleLogin);
+      window.removeEventListener("credenza:analytics", handleAnalyticsEvent);
     };
   }, [measurementId]);
 

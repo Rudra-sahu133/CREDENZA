@@ -49,8 +49,12 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
     throw new AuthApiError(payload.error || "Unable to check your sign-in status.", response.status);
   }
   csrfTokenMemory = typeof payload.csrfToken === "string" && payload.csrfToken ? payload.csrfToken : null;
-  if (payload.justRegistered === true && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("credenza:sign_up"));
+  if (typeof window !== "undefined") {
+    if (payload.justRegistered === true) {
+      window.dispatchEvent(new CustomEvent("credenza:sign_up"));
+    } else if (payload.justLoggedIn === true) {
+      window.dispatchEvent(new CustomEvent("credenza:login"));
+    }
   }
   return payload.user as AuthUser;
 }

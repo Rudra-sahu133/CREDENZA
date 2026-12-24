@@ -464,11 +464,15 @@ test("/api/auth/me exposes and consumes justRegistered once only for newly creat
 
       const firstMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: authCookie } });
       assert.equal(firstMe.status, 200);
-      assert.equal((await firstMe.json()).justRegistered, !updatedExisting);
+      const firstPayload = await firstMe.json();
+      assert.equal(firstPayload.justRegistered, !updatedExisting);
+      assert.equal(firstPayload.justLoggedIn, updatedExisting);
 
       const secondMe = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: authCookie } });
       assert.equal(secondMe.status, 200);
-      assert.equal((await secondMe.json()).justRegistered, false);
+      const secondPayload = await secondMe.json();
+      assert.equal(secondPayload.justRegistered, false);
+      assert.equal(secondPayload.justLoggedIn, false);
     });
   }
 });

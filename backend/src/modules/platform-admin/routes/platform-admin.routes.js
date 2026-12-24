@@ -25,6 +25,8 @@ export function createPlatformAdminRouter({
   professionalModel,
   licenseModel,
   certificateModel,
+  courseModel,
+  courseAssignmentModel,
 }) {
   const router = Router();
   const controller = createPlatformAdminController(createPlatformAdminService({
@@ -36,10 +38,13 @@ export function createPlatformAdminRouter({
     professionalModel,
     licenseModel,
     certificateModel,
+    courseModel,
+    courseAssignmentModel,
   }));
 
   router.use(requireAuthenticatedUser(userModel), requireSuperAdmin(config), logSuperAdminAccess);
   router.get("/overview", controller.overview);
+  router.get("/reports", controller.reports);
   router.get("/organizations", controller.listOrganizations);
   router.get("/organizations/:organizationId", controller.getOrganization);
   router.get("/users", controller.listUsers);

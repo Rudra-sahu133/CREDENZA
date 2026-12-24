@@ -5,6 +5,7 @@ import type {
   PlatformOrganizationItem,
   PlatformOverview,
   PlatformPagination,
+  PlatformReports,
   PlatformUserDetail,
   PlatformUserItem,
 } from "@/types/super-admin";
@@ -41,6 +42,9 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const fetchPlatformOverview = (signal?: AbortSignal) =>
   getJson<PlatformOverview>("/api/super-admin/overview", signal);
+
+export const fetchPlatformReports = (signal?: AbortSignal) =>
+  getJson<PlatformReports>("/api/super-admin/reports", signal);
 
 export const fetchPlatformOrganizations = (
   params: { page?: number; limit?: number; q?: string; status?: string },

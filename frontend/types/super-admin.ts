@@ -109,3 +109,53 @@ export type PlatformPagination = {
   total: number;
   totalPages: number;
 };
+
+export type PlatformReports = {
+  generatedAt: string;
+  growth: {
+    last7Days: { users: number; organizations: number; memberships: number; invitations: number };
+    last30Days: { users: number; organizations: number; memberships: number; invitations: number };
+  };
+  workspaces: {
+    personal: { total: number; active: number; inactive: number; provisioning: number };
+    organization: { total: number; active: number; inactive: number; provisioning: number };
+  };
+  compliance: {
+    professionals: { total: number; active: number; inactive: number };
+    licenses: {
+      total: number;
+      active: number;
+      pendingRenewal: number;
+      inactive: number;
+      expired: number;
+      expiringWithin30Days: number;
+    };
+    certificates: {
+      total: number;
+      active: number;
+      inactive: number;
+      expired: number;
+      expiringWithin30Days: number;
+    };
+  };
+  training: {
+    courses: { total: number; active: number; inactive: number };
+    assignments: {
+      total: number;
+      notStarted: number;
+      inProgress: number;
+      completed: number;
+      cancelled: number;
+      completionRate: number;
+    };
+  };
+  invitations: {
+    total: number;
+    pending: number;
+    accepted: number;
+    rejected: number;
+    expired: number;
+    revoked: number;
+    acceptanceRate: number;
+  };
+};

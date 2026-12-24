@@ -78,6 +78,14 @@ export default function TeamPage() {
     setSubmitting(true);
     try {
       const result = await createInvitation({ email: email.trim(), role: inviteRole });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("credenza:analytics", {
+          detail: {
+            name: "team_invitation_sent",
+            params: { invited_role: inviteRole },
+          },
+        }));
+      }
       setEmail("");
       setMessage(result.delivery === "development-outbox" ? "Invitation created. Inspect the development outbox at backend/.local-mail/." : "Invitation email sent.");
       await load();

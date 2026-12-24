@@ -28,6 +28,8 @@ export function createPlatformAdminService({
   professionalModel,
   licenseModel,
   certificateModel,
+  courseModel,
+  courseAssignmentModel,
   now = () => new Date(),
 }) {
   return {
@@ -311,6 +313,163 @@ export function createPlatformAdminService({
 
       events.sort((a, b) => new Date(b.occurredAt ?? 0).getTime() - new Date(a.occurredAt ?? 0).getTime());
       return { events: events.slice(0, limit) };
+    },
+
+    async getReports() {
+      const currentTime = now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const since7Days = new Date(currentTime.getTime() - 7 * dayMs);
+      const since30Days = new Date(currentTime.getTime() - 30 * dayMs);
+      const todayUtc = new Date(Date.UTC(currentTime.getUTCFullYear(), currentTime.getUTCMonth(), currentTime.getUTCDate()));
+      const thirtyDaysUtc = new Date(todayUtc.getTime() + 30 * dayMs);
+      const zero = () => Promise.resolve(0);
+
+      const [
+        users7d,
+        users30d,
+        orgs7d,
+        orgs30d,
+        memberships7d,
+        memberships30d,
+        invites7d,
+        invites30d,
+        personalActive,
+        personalInactive,
+        personalProvisioning,
+        orgWsActive,
+        orgWsInactive,
+        orgWsProvisioning,
+        prosActive,
+        prosInactive,
+        licActive,
+        licPendingRenewal,
+        licInactive,
+        licExpired,
+        licExpiringSoon,
+        certActive,
+        certInactive,
+        certExpired,
+        certExpiringSoon,
+        coursesActive,
+        coursesInactive,
+        assignNotStarted,
+        assignInProgress,
+        assignCompleted,
+        assignCancelled,
+        invPending,
+        invAccepted,
+        invRejected,
+        invExpired,
+        invRevoked,
+      ] = await Promise.all([
+        userModel.countDocuments({ createdAt: { $gte: since7Days } }),
+        userModel.countDocuments({ createdAt: { $gte: since30Days } }),
+        organizationModel.countDocuments({ createdAt: { $gte: since7Days } }),
+        organizationModel.countDocuments({ createdAt: { $gte: since30Days } }),
+        membershipModel.countDocuments({ createdAt: { $gte: since7Days } }),
+        membershipModel.countDocuments({ createdAt: { $gte: since30Days } }),
+        invitationModel.countDocuments({ createdAt: { $gte: since7Days } }),
+        invitationModel.countDocuments({ createdAt: { $gte: since30Days } }),
+        workspaceModel.countDocuments({ type: "PERSONAL", status: "ACTIVE" }),
+        workspaceModel.countDocuments({ type: "PERSONAL", status: "INACTIVE" }),
+        workspaceModel.countDocuments({ type: "PERSONAL", status: "PROVISIONING" }),
+        workspaceModel.countDocuments({ type: "ORGANIZATION", status: "ACTIVE" }),
+        workspaceModel.countDocuments({ type: "ORGANIZATION", status: "INACTIVE" }),
+        workspaceModel.countDocuments({ type: "ORGANIZATION", status: "PROVISIONING" }),
+        professionalModel ? professionalModel.countDocuments({ status: "ACTIVE" }) : zero(),
+        professionalModel ? professionalModel.countDocuments({ status: "INACTIVE" }) : zero(),
+        licenseModel ? licenseModel.countDocuments({ status: "ACTIVE" }) : zero(),
+        licenseModel ? licenseModel.countDocuments({ status: "PENDING_RENEWAL" }) : zero(),
+        licenseModel ? licenseModel.countDocuments({ status: "INACTIVE" }) : zero(),
+        licenseModel ? licenseModel.countDocuments({ status: { $ne: "INACTIVE" }, expiryDate: { $ne: null, $lt: todayUtc } }) : zero(),
+        licenseModel ? licenseModel.countDocuments({ status: { $ne: "INACTIVE" }, expiryDate: { $gte: todayUtc, $lte: thirtyDaysUtc } }) : zero(),
+        certificateModel ? certificateModel.countDocuments({ status: "ACTIVE" }) : zero(),
+        certificateModel ? certificateModel.countDocuments({ status: "INACTIVE" }) : zero(),
+        certificateModel ? certificateModel.countDocuments({ status: { $ne: "INACTIVE" }, expiryDate: { $ne: null, $lt: todayUtc } }) : zero(),
+        certificateModel ? certificateModel.countDocuments({ status: { $ne: "INACTIVE" }, expiryDate: { $gte: todayUtc, $lte: thirtyDaysUtc } }) : zero(),
+        courseModel ? courseModel.countDocuments({ status: "ACTIVE" }) : zero(),
+        courseModel ? courseModel.countDocuments({ status: "INACTIVE" }) : zero(),
+        courseAssignmentModel ? courseAssignmentModel.countDocuments({ status: "NOT_STARTED" }) : zero(),
+        courseAssignmentModel ? courseAssignmentModel.countDocuments({ status: "IN_PROGRESS" }) : zero(),
+        courseAssignmentModel ? courseAssignmentModel.countDocuments({ status: "COMPLETED" }) : zero(),
+        courseAssignmentModel ? courseAssignmentModel.countDocuments({ status: "CANCELLED" }) : zero(),
+        invitationModel.countDocuments({ status: "PENDING", expiresAt: { $gt: currentTime } }),
+        invitationModel.countDocuments({ status: "ACCEPTED" }),
+        invitationModel.countDocuments({ status: "REJECTED" }),
+        invitationModel.countDocuments({ status: "EXPIRED" }),
+        invitationModel.countDocuments({ status: "REVOKED" }),
+      ]);
+
+      const assignmentsTotal = assignNotStarted + assignInProgress + assignCompleted + assignCancelled;
+      const nonCancelledAssignments = assignNotStarted + assignInProgress + assignCompleted;
+      const completionRate = nonCancelledAssignments > 0
+        ? Math.round((assignCompleted / nonCancelledAssignments) * 1000) / 10
+        : 0;
+
+      const invitationsTotal = invPending + invAccepted + invRejected + invExpired + invRevoked;
+      const acceptanceRate = invitationsTotal > 0
+        ? Math.round((invAccepted / invitationsTotal) * 1000) / 10
+        : 0;
+
+      return {
+        generatedAt: currentTime.toISOString(),
+        growth: {
+          last7Days: { users: users7d, organizations: orgs7d, memberships: memberships7d, invitations: invites7d },
+          last30Days: { users: users30d, organizations: orgs30d, memberships: memberships30d, invitations: invites30d },
+        },
+        workspaces: {
+          personal: {
+            total: personalActive + personalInactive + personalProvisioning,
+            active: personalActive,
+            inactive: personalInactive,
+            provisioning: personalProvisioning,
+          },
+          organization: {
+            total: orgWsActive + orgWsInactive + orgWsProvisioning,
+            active: orgWsActive,
+            inactive: orgWsInactive,
+            provisioning: orgWsProvisioning,
+          },
+        },
+        compliance: {
+          professionals: { total: prosActive + prosInactive, active: prosActive, inactive: prosInactive },
+          licenses: {
+            total: licActive + licPendingRenewal + licInactive,
+            active: licActive,
+            pendingRenewal: licPendingRenewal,
+            inactive: licInactive,
+            expired: licExpired,
+            expiringWithin30Days: licExpiringSoon,
+          },
+          certificates: {
+            total: certActive + certInactive,
+            active: certActive,
+            inactive: certInactive,
+            expired: certExpired,
+            expiringWithin30Days: certExpiringSoon,
+          },
+        },
+        training: {
+          courses: { total: coursesActive + coursesInactive, active: coursesActive, inactive: coursesInactive },
+          assignments: {
+            total: assignmentsTotal,
+            notStarted: assignNotStarted,
+            inProgress: assignInProgress,
+            completed: assignCompleted,
+            cancelled: assignCancelled,
+            completionRate,
+          },
+        },
+        invitations: {
+          total: invitationsTotal,
+          pending: invPending,
+          accepted: invAccepted,
+          rejected: invRejected,
+          expired: invExpired,
+          revoked: invRevoked,
+          acceptanceRate,
+        },
+      };
     },
   };
 }

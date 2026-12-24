@@ -11,6 +11,10 @@ export function createPlatformAdminController(service) {
       try { return res.status(200).json(await service.getOverview()); }
       catch (error) { return next(error); }
     },
+    async reports(_req, res, next) {
+      try { return res.status(200).json(await service.getReports()); }
+      catch (error) { return next(error); }
+    },
     async listOrganizations(req, res, next) {
       try { return res.status(200).json(await service.listOrganizations(validateOrganizationListQuery(req.query))); }
       catch (error) { return next(error); }

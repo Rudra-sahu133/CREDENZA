@@ -4,6 +4,7 @@ import { once } from "node:events";
 import mongoose from "mongoose";
 import express from "express";
 import { createApp } from "../../../app.js";
+import { createPlatformAdminService } from "../services/platform-admin.service.js";
 
 const ORIGIN = "http://localhost:3000";
 const USER_ADMIN = "507f1f77bcf86cd799439011";
@@ -21,8 +22,12 @@ function matches(doc, filter = {}) {
     const value = doc[key];
     if (expected instanceof RegExp) return typeof value === "string" && expected.test(value);
     if (expected && typeof expected === "object" && !(expected instanceof mongoose.Types.ObjectId) && !(expected instanceof Date)) {
-      if ("$in" in expected) return expected.$in.some((item) => same(value, item));
-      if ("$gt" in expected) return value > expected.$gt;
+      if ("$in" in expected && !expected.$in.some((item) => same(value, item))) return false;
+      if ("$ne" in expected && same(value, expected.$ne)) return false;
+      if ("$gt" in expected && !(value != null && value > expected.$gt)) return false;
+      if ("$gte" in expected && !(value != null && value >= expected.$gte)) return false;
+      if ("$lt" in expected && !(value != null && value < expected.$lt)) return false;
+      if ("$lte" in expected && !(value != null && value <= expected.$lte)) return false;
       return true;
     }
     return same(value, expected);
@@ -138,7 +143,7 @@ test("super-admin endpoints deny unauthenticated, non-allowlisted, and unverifie
 
   const nonAdmin = makeHarness({ sessionUserId: USER_MULTI_ORG });
   await withServer(nonAdmin.wrapper, async (baseUrl) => {
-    for (const path of ["/overview", "/organizations", `/organizations/${ORG_1}`, "/users", `/users/${USER_MULTI_ORG}`, "/activity"]) {
+    for (const path of ["/overview", "/reports", "/organizations", `/organizations/${ORG_1}`, "/users", `/users/${USER_MULTI_ORG}`, "/activity"]) {
       const res = await fetch(`${baseUrl}/api/super-admin${path}`, {
         headers: { "X-Role": "SUPER_ADMIN" },
       });
@@ -216,5 +221,116 @@ test("super-admin organization and user views return grouped roles, counts, and 
       headers: { Origin: ORIGIN },
     });
     assert.equal(mutation.status, 404);
+  });
+});
+
+test("super-admin reports compute growth, workspace, compliance, expiry, training, and invitation metrics accurately without PII", async () => {
+  const fixedNow = new Date("2026-06-15T12:00:00.000Z");
+  const dayMs = 24 * 60 * 60 * 1000;
+  const daysAgo = (d) => new Date(fixedNow.getTime() - d * dayMs);
+  const utcDay = (offsetDays) => new Date(Date.UTC(2026, 5, 15 + offsetDays));
+
+  const users = [
+    { _id: USER_ADMIN, email: "super@example.com", createdAt: daysAgo(2) },
+    { _id: USER_MULTI_ORG, email: "member@example.com", createdAt: daysAgo(15) },
+    { _id: USER_UNVERIFIED, email: "old@example.com", createdAt: daysAgo(45) },
+  ];
+  const organizations = [
+    { _id: ORG_1, status: "ACTIVE", createdAt: daysAgo(5) },
+    { _id: ORG_2, status: "INACTIVE", createdAt: daysAgo(20) },
+  ];
+  const memberships = [
+    { _id: new mongoose.Types.ObjectId(), createdAt: daysAgo(1) },
+    { _id: new mongoose.Types.ObjectId(), createdAt: daysAgo(10) },
+  ];
+  const workspaces = [
+    { _id: WS_PERSONAL_1, type: "PERSONAL", status: "ACTIVE" },
+    { _id: new mongoose.Types.ObjectId(), type: "PERSONAL", status: "INACTIVE" },
+    { _id: ORG_1, type: "ORGANIZATION", status: "ACTIVE" },
+    { _id: ORG_2, type: "ORGANIZATION", status: "PROVISIONING" },
+  ];
+  const invitations = [
+    { _id: new mongoose.Types.ObjectId(), status: "PENDING", expiresAt: daysAgo(-3), createdAt: daysAgo(1) },
+    { _id: new mongoose.Types.ObjectId(), status: "ACCEPTED", expiresAt: daysAgo(-3), createdAt: daysAgo(3) },
+    { _id: new mongoose.Types.ObjectId(), status: "ACCEPTED", expiresAt: daysAgo(-3), createdAt: daysAgo(12) },
+    { _id: new mongoose.Types.ObjectId(), status: "EXPIRED", expiresAt: daysAgo(1), createdAt: daysAgo(40) },
+  ];
+  const professionals = [
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE" },
+    { _id: new mongoose.Types.ObjectId(), status: "INACTIVE" },
+  ];
+  const licenses = [
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: utcDay(-1), licenseNumber: "SECRET-LIC-1" },
+    { _id: new mongoose.Types.ObjectId(), status: "PENDING_RENEWAL", expiryDate: utcDay(0), licenseNumber: "SECRET-LIC-2" },
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: utcDay(30) },
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: utcDay(31) },
+    { _id: new mongoose.Types.ObjectId(), status: "INACTIVE", expiryDate: utcDay(-5) },
+  ];
+  const certificates = [
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: utcDay(-2), certificateNumber: "SECRET-CERT-1" },
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: utcDay(15) },
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE", expiryDate: null },
+    { _id: new mongoose.Types.ObjectId(), status: "INACTIVE", expiryDate: utcDay(5) },
+  ];
+  const courses = [
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE" },
+    { _id: new mongoose.Types.ObjectId(), status: "ACTIVE" },
+    { _id: new mongoose.Types.ObjectId(), status: "INACTIVE" },
+  ];
+  const assignments = [
+    { _id: new mongoose.Types.ObjectId(), status: "NOT_STARTED" },
+    { _id: new mongoose.Types.ObjectId(), status: "IN_PROGRESS" },
+    { _id: new mongoose.Types.ObjectId(), status: "COMPLETED" },
+    { _id: new mongoose.Types.ObjectId(), status: "COMPLETED" },
+    { _id: new mongoose.Types.ObjectId(), status: "CANCELLED" },
+  ];
+
+  const service = createPlatformAdminService({
+    userModel: makeQueryModel(users),
+    organizationModel: makeQueryModel(organizations),
+    membershipModel: makeQueryModel(memberships),
+    workspaceModel: makeQueryModel(workspaces),
+    invitationModel: makeQueryModel(invitations),
+    professionalModel: makeQueryModel(professionals),
+    licenseModel: makeQueryModel(licenses),
+    certificateModel: makeQueryModel(certificates),
+    courseModel: makeQueryModel(courses),
+    courseAssignmentModel: makeQueryModel(assignments),
+    now: () => fixedNow,
+  });
+
+  const report = await service.getReports();
+  assert.deepEqual(report.growth.last7Days, { users: 1, organizations: 1, memberships: 1, invitations: 2 });
+  assert.deepEqual(report.growth.last30Days, { users: 2, organizations: 2, memberships: 2, invitations: 3 });
+  assert.deepEqual(report.workspaces.personal, { total: 2, active: 1, inactive: 1, provisioning: 0 });
+  assert.deepEqual(report.workspaces.organization, { total: 2, active: 1, inactive: 0, provisioning: 1 });
+  assert.deepEqual(report.compliance.professionals, { total: 2, active: 1, inactive: 1 });
+  assert.deepEqual(report.compliance.licenses, { total: 5, active: 3, pendingRenewal: 1, inactive: 1, expired: 1, expiringWithin30Days: 2 });
+  assert.deepEqual(report.compliance.certificates, { total: 4, active: 3, inactive: 1, expired: 1, expiringWithin30Days: 1 });
+  assert.deepEqual(report.training.courses, { total: 3, active: 2, inactive: 1 });
+  assert.deepEqual(report.training.assignments, { total: 5, notStarted: 1, inProgress: 1, completed: 2, cancelled: 1, completionRate: 50 });
+  assert.deepEqual(report.invitations, { total: 4, pending: 1, accepted: 2, rejected: 0, expired: 1, revoked: 0, acceptanceRate: 50 });
+
+  const serialized = JSON.stringify(report);
+  assert.equal(serialized.includes("SECRET-LIC-1"), false);
+  assert.equal(serialized.includes("SECRET-CERT-1"), false);
+  assert.equal(serialized.includes("super@example.com"), false);
+
+  // Backward compatibility when course models are omitted
+  const legacyService = createPlatformAdminService({
+    userModel: makeQueryModel(users),
+    organizationModel: makeQueryModel(organizations),
+    membershipModel: makeQueryModel(memberships),
+    workspaceModel: makeQueryModel(workspaces),
+    invitationModel: makeQueryModel(invitations),
+    professionalModel: makeQueryModel(professionals),
+    licenseModel: makeQueryModel(licenses),
+    certificateModel: makeQueryModel(certificates),
+    now: () => fixedNow,
+  });
+  const legacyReport = await legacyService.getReports();
+  assert.deepEqual(legacyReport.training, {
+    courses: { total: 0, active: 0, inactive: 0 },
+    assignments: { total: 0, notStarted: 0, inProgress: 0, completed: 0, cancelled: 0, completionRate: 0 },
   });
 });

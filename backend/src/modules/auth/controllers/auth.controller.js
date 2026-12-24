@@ -86,6 +86,8 @@ export function createAuthController({ config, oauthClient, userModel, workspace
         req.session.csrfToken = createCsrfToken();
         if (isNewUser) {
           req.session.justRegistered = true;
+        } else {
+          req.session.justLoggedIn = true;
         }
         if (personalContext) {
           try {
@@ -94,6 +96,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
             delete req.session.userId;
             delete req.session.csrfToken;
             delete req.session.justRegistered;
+            delete req.session.justLoggedIn;
             throw error;
           }
         } else {
@@ -110,6 +113,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
       try {
         const user = req.authenticatedUser;
         let justRegistered = false;
+        let justLoggedIn = false;
         let shouldSaveSession = false;
         if (req.session && typeof req.session.csrfToken !== "string") {
           req.session.csrfToken = createCsrfToken();
@@ -118,6 +122,11 @@ export function createAuthController({ config, oauthClient, userModel, workspace
         if (req.session?.justRegistered === true) {
           justRegistered = true;
           delete req.session.justRegistered;
+          shouldSaveSession = true;
+        }
+        if (req.session?.justLoggedIn === true) {
+          justLoggedIn = true;
+          delete req.session.justLoggedIn;
           shouldSaveSession = true;
         }
         if (shouldSaveSession && typeof req.session?.save === "function") {
@@ -135,6 +144,7 @@ export function createAuthController({ config, oauthClient, userModel, workspace
           },
           csrfToken: req.session?.csrfToken ?? null,
           justRegistered,
+          justLoggedIn,
         });
       } catch (error) {
         return next(error);

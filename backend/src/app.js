@@ -1,6 +1,8 @@
+import "./config/sentry.js";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { isSentryEnabled, Sentry } from "./config/sentry.js";
 import { env } from "./config/env.js";
 import { requestLogger } from "./utils/logger.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
@@ -134,9 +136,14 @@ export function createApp({
     professionalModel,
     licenseModel,
     certificateModel,
+    courseModel,
+    courseAssignmentModel,
   }));
 
   app.use(notFoundHandler);
+  if (isSentryEnabled()) {
+    Sentry.setupExpressErrorHandler(app);
+  }
   app.use(errorHandler);
   return app;
 }

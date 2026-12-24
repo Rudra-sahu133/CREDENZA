@@ -113,6 +113,14 @@ export default function OrganizationOnboardingPage() {
       if (!result.organization || !result.membership) {
         throw new Error("Organization was created but its membership could not be confirmed. Refresh to check its status.");
       }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("credenza:analytics", {
+          detail: {
+            name: "organization_created",
+            params: { has_industry: Boolean(normalizedIndustry) },
+          },
+        }));
+      }
       await switchActiveWorkspace(result.organization.id).catch(() => undefined);
       setCurrentState(result);
     } catch (cause) {

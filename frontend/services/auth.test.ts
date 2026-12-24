@@ -142,10 +142,11 @@ test("fetchWithCsrf clears token on 401 and logout clears token", async () => {
   }
 });
 
-test("fetchCurrentUser dispatches credenza:sign_up only when justRegistered is true", async () => {
+test("fetchCurrentUser dispatches credenza:sign_up or credenza:login exclusively based on flags", async () => {
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
   let signUpEvents = 0;
+  let loginEvents = 0;
 
   try {
     Object.defineProperty(globalThis, "window", {
@@ -153,18 +154,26 @@ test("fetchCurrentUser dispatches credenza:sign_up only when justRegistered is t
       value: {
         dispatchEvent(event: Event) {
           if (event.type === "credenza:sign_up") signUpEvents += 1;
+          if (event.type === "credenza:login") loginEvents += 1;
           return true;
         },
       },
     });
 
-    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-1", justRegistered: false });
+    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-1", justRegistered: false, justLoggedIn: false });
     await fetchCurrentUser();
     assert.equal(signUpEvents, 0);
+    assert.equal(loginEvents, 0);
 
-    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-2", justRegistered: true });
+    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-2", justRegistered: true, justLoggedIn: false });
     await fetchCurrentUser();
     assert.equal(signUpEvents, 1);
+    assert.equal(loginEvents, 0);
+
+    globalThis.fetch = async () => jsonResponse({ user: { id: "u1" }, csrfToken: "tok-3", justRegistered: false, justLoggedIn: true });
+    await fetchCurrentUser();
+    assert.equal(signUpEvents, 1);
+    assert.equal(loginEvents, 1);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalWindow === undefined) {
