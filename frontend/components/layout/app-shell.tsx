@@ -13,6 +13,7 @@ const navigation = [
   { href: "/certificates", label: "Certificates", icon: "\u25a7", orgOnly: false },
   { href: "/courses", label: "Courses", icon: "\u25b6", orgOnly: false },
   { href: "/team", label: "Team", icon: "\u2667", orgOnly: true },
+  { href: "/feedback", label: "Feedback", icon: "\u270e", orgOnly: false },
   { href: "/about", label: "About Us", icon: "\u25c8", orgOnly: false },
 ];
 

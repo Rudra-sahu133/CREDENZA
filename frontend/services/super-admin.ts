@@ -2,6 +2,7 @@ import { getApiBaseUrl } from "@/services/auth";
 import type {
   PlatformActivityEvent,
   PlatformDailyAcquisition,
+  PlatformFeedbackItem,
   PlatformOrganizationDetail,
   PlatformOrganizationItem,
   PlatformOverview,
@@ -49,6 +50,21 @@ export const fetchPlatformReports = (signal?: AbortSignal) =>
 
 export const fetchPlatformDailyAcquisition = (days: 7 | 30 = 30, signal?: AbortSignal) =>
   getJson<PlatformDailyAcquisition>(`/api/super-admin/reports/acquisition?days=${days}`, signal);
+
+export const fetchPlatformFeedback = (
+  params: { page?: number; limit?: number; category?: string; rating?: string },
+  signal?: AbortSignal,
+) => {
+  const query = new URLSearchParams();
+  if (params.page) query.set("page", String(params.page));
+  if (params.limit) query.set("limit", String(params.limit));
+  if (params.category) query.set("category", params.category);
+  if (params.rating) query.set("rating", params.rating);
+  return getJson<{ feedback: PlatformFeedbackItem[]; pagination: PlatformPagination }>(
+    `/api/super-admin/feedback?${query.toString()}`,
+    signal,
+  );
+};
 
 export const fetchPlatformOrganizations = (
   params: { page?: number; limit?: number; q?: string; status?: string },

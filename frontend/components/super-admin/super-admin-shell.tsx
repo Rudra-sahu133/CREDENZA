@@ -10,6 +10,7 @@ const navItems = [
   { href: "/super-admin/analytics", label: "Reports" },
   { href: "/super-admin/organizations", label: "Organizations" },
   { href: "/super-admin/users", label: "Users" },
+  { href: "/super-admin/feedback", label: "Feedback" },
   { href: "/super-admin/activity", label: "Activity" },
 ];
 

@@ -187,3 +187,13 @@ export type PlatformDailyAcquisition = {
   };
   series: PlatformDailyAcquisitionPoint[];
 };
+
+export type PlatformFeedbackItem = {
+  id: string;
+  rating: number;
+  category: "GENERAL" | "BUG" | "FEATURE_REQUEST" | "UI_UX";
+  comments: string | null;
+  workspaceType: "PERSONAL" | "ORGANIZATION";
+  workspaceLabel: string;
+  createdAt: string | null;
+};
